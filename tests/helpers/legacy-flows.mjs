@@ -10,6 +10,7 @@ import { BASE, wait } from "./harness.mjs";
 
 export const PAGE = {
   index: "index.html",
+  alimentacao: "alimentacao/index.html",
   hub: "treino/index.html",
   calistenia: "treino/calistenia.html",
   musculacao: "treino/musculacao.html",

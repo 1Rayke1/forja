@@ -74,6 +74,7 @@ const MOBILE = { width: 390, height: 844 };
 
 const PAGES = [
   '',
+  'alimentacao/index.html',
   'treino/',
   'treino/calistenia.html',
   'treino/musculacao.html',
@@ -90,16 +91,17 @@ const PAGES = [
 /* Destino que a barra inferior deve destacar em cada página. */
 const EXPECTED_NAV = {
   '': 'inicio',
+  'alimentacao/index.html': 'alimentacao',
   'treino/': 'treino',
   'treino/calistenia.html': 'treino',
   'treino/musculacao.html': 'treino',
   'treino/rotina.html': 'treino',
   'treino/executar.html': 'treino',
-  'treino/biblioteca.html': 'explorar',
+  'treino/biblioteca.html': 'treino',
   'progresso/': 'progresso',
   'configuracoes/': 'perfil',
-  'explorar/': 'explorar',
-  'explorar/atlas.html': 'explorar',
+  'explorar/': 'treino',
+  'explorar/atlas.html': 'treino',
   'onboarding/index.html': 'perfil'
 };
 
@@ -2737,7 +2739,7 @@ await check('D-08/D-11: skip link foca o conteúdo e a barra mantém os rótulos
       text: el.textContent.trim(),
       clipped: el.scrollWidth > el.clientWidth + 1
     })));
-    assert.deepEqual(nav.map(item => item.text), ['Início', 'Treinos', 'Explorar', 'Evolução', 'Perfil']);
+    assert.deepEqual(nav.map(item => item.text), ['Início', 'Treino', 'Alimentação', 'Metas', 'Perfil']);
     assert.deepEqual(nav.filter(item => item.clipped), [], 'Nenhum rótulo pode ficar truncado a 320 px');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0,
       'A barra inferior não pode criar rolagem horizontal');
@@ -2977,9 +2979,9 @@ await check('Tela do grupo muscular — 13 grupos, filtros, cards e ficha', asyn
     await page.keyboard.press('Escape');
     await sleep(160);
 
-    /* Navegação inferior: cinco itens, Explorar ativa. */
+    /* Navegação inferior: cinco itens, Treino ativa nas telas do catálogo. */
     assert.equal(await page.$$eval('.bottom-nav-link', els => els.length), 5, 'A barra inferior perdeu itens');
-    assert.match(await text('.bottom-nav-link[aria-current="page"]'), /Explorar/);
+    assert.match(await text('.bottom-nav-link[aria-current="page"]'), /Treino/);
 
     /* Sem equipamentos não existe filtro de equipamento. */
     await go('treino/grupo.html?modalidade=peso-corporal&regiao=abdomen');

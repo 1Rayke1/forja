@@ -103,10 +103,12 @@
 .bottom-nav-label {
   display: block;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* "Alimentação" precisa caber nos cinco destinos, inclusive em 320 px. */
+  overflow: visible;
+  text-overflow: clip;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 10px;
+  letter-spacing: 0;
 }
 
 /* Conteúdo nunca coberto pela barra inferior */

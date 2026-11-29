@@ -1319,7 +1319,13 @@ function allModuleIds() {
     Explorar cria `#foco-treino`, `#recursos-grade` etc. via JS). Esses ids não
     vivem no HTML das páginas: são criados pelo módulo antes do `getElementById`.
   */
-  const creation = [/\.id\s*=\s*"([^"]+)"/g, /setAttribute\("id",\s*"([^"]+)"\)/g];
+  /* O módulo de Alimentação declara o id dentro do objeto de atributos do
+     próprio construtor de elementos (node("div", { attrs: { id: ... } })). */
+  const creation = [
+    /\.id\s*=\s*"([^"]+)"/g,
+    /setAttribute\("id",\s*"([^"]+)"\)/g,
+    /attrs:\s*\{\s*id:\s*"([^"]+)"/g
+  ];
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith(".js"))) {
     const code = fs.readFileSync(path.join(dir, file), "utf8");
     for (const pattern of patterns) {

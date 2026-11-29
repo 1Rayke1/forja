@@ -50,7 +50,7 @@ export async function launchBrowser({ enforceWebSecurity = true, scrollEndEvents
 export async function startServer(rootDir = root) {
   const publicRoot = path.resolve(rootDir);
   const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.woff2':'font/woff2' };
-  const publicDirs = new Set(['index.html','login.html','assets','treino','explorar','exercicio','progresso','configuracoes','onboarding','admin']);
+  const publicDirs = new Set(['index.html','login.html','assets','alimentacao','treino','explorar','exercicio','progresso','configuracoes','onboarding','admin']);
   const server = http.createServer((request, response) => {
     let relative;
     try { relative = decodeURIComponent(new URL(request.url, 'http://test.local').pathname).replace(/^\/forja\//, '/').replace(/^\//, ''); }

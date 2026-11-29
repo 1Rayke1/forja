@@ -1,0 +1,724 @@
+/* ==========================================================================
+   FORJA — Alimentação
+   Camada específica da tela, carregada depois do casco compartilhado.
+   Mobile-first: fundo preto, carvão, verde-lima e tipografia Archivo/Inter.
+   ========================================================================== */
+
+body[data-page="alimentacao"] {
+  --food-bg: #050605;
+  --food-panel: #101210;
+  --food-panel-2: #151715;
+  --food-line: #2b2f2b;
+  --food-lime: #b7f34a;
+  --food-text: #f4f6f2;
+  --food-muted: #a3aaa1;
+  background: var(--food-bg);
+  color: var(--food-text);
+}
+
+body[data-page="alimentacao"] .food-header {
+  position: relative;
+  z-index: 2;
+  background: #050605;
+  border-bottom: 1px solid #232723;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-forja-theme="contrast"] body[data-page="alimentacao"] .food-header { background: #050605; }
+
+body[data-page="alimentacao"] .food-header-inner {
+  width: min(100% - 28px, 720px);
+  min-height: 60px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.food-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #fff;
+  text-decoration: none;
+}
+
+.food-brand-mark { width: 22px; height: 22px; color: var(--food-lime); flex: 0 0 auto; }
+
+.food-brand-name {
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 27px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -.06em;
+  line-height: 1;
+}
+
+.food-header-actions { display: flex; align-items: center; gap: 10px; }
+
+.food-icon-button,
+.food-avatar {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #c4cbc2;
+  background: transparent;
+  border: 1px solid transparent;
+  text-decoration: none;
+}
+
+.food-avatar { border-color: #343a34; background: #121512; }
+.food-icon-button svg, .food-avatar svg { width: 21px; height: 21px; }
+.food-icon-button[aria-label*="indisponíveis"] { opacity: .8; cursor: default; }
+
+body[data-page="alimentacao"] .food-main {
+  width: min(100% - 28px, 720px);
+  max-width: 720px;
+  padding-top: 16px;
+  padding-bottom: calc(var(--bottom-nav-height, 69px) + 34px + env(safe-area-inset-bottom, 0px));
+}
+
+.food-view { display: block; }
+.food-view[hidden] { display: none !important; }
+
+.food-error {
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid #743d3d;
+  border-radius: 16px;
+  background: #251414;
+  color: #ffd9d9;
+}
+.food-error[hidden] { display: none; }
+.food-error p { margin: 0 0 12px; font-size: 14px; }
+
+/* --------------------------------- Banner -------------------------------- */
+
+.food-banner {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 260px;
+  margin-bottom: 16px;
+  padding: 24px 20px;
+  border: 1px solid #2a2d29;
+  border-radius: 20px;
+  background: #080a08;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.food-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: radial-gradient(circle at 82% 40%, rgba(183, 243, 74, .09), transparent 42%);
+}
+
+.food-banner-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 68% center;
+  opacity: .82;
+}
+
+.food-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(5, 6, 5, .98) 0%, rgba(5, 6, 5, .88) 38%, rgba(5, 6, 5, .24) 76%, rgba(5, 6, 5, .55) 100%),
+    linear-gradient(0deg, rgba(5, 6, 5, .92), transparent 46%);
+}
+
+.food-banner h1 {
+  margin: 0;
+  max-width: 68%;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: clamp(30px, 8.5vw, 52px);
+  font-stretch: 88%;
+  font-weight: 900;
+  font-style: italic;
+  line-height: .96;
+  letter-spacing: -.045em;
+  text-transform: uppercase;
+  color: #fff;
+  text-wrap: balance;
+}
+
+.food-banner h1 span { display: inline-block; color: var(--food-lime); }
+
+.food-banner-content p {
+  max-width: 255px;
+  margin: 20px 0 0;
+  color: #d4d9d1;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.food-banner-side {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  margin: 0;
+  max-width: 76px;
+  max-height: 104px;
+  writing-mode: vertical-rl;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  line-height: 1.35;
+  text-align: left;
+  text-transform: uppercase;
+  color: #e9ede6;
+}
+
+.food-banner-side::after {
+  content: "";
+  display: block;
+  width: 2px;
+  height: 26px;
+  margin-top: 10px;
+  background: var(--food-lime);
+}
+
+/* ------------------------------- Atalhos -------------------------------- */
+
+.food-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.food-shortcuts button {
+  min-width: 0;
+  min-height: 116px;
+  padding: 12px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid #2c302c;
+  border-radius: 17px;
+  background: linear-gradient(155deg, #171a17, #0e100e);
+  color: #f5f6f3;
+  cursor: pointer;
+  transition: border-color .18s ease, transform .18s ease;
+}
+
+.food-shortcuts button:hover { border-color: #526138; transform: translateY(-2px); }
+.food-shortcuts button:focus-visible,
+.food-back:focus-visible,
+.food-cta:focus-visible,
+.food-link:focus-visible,
+.food-recipe-card:focus-visible { outline: 2px solid var(--food-lime); outline-offset: 3px; }
+
+.food-shortcuts svg { width: 30px; height: 30px; color: var(--food-lime); flex: 0 0 auto; }
+
+.food-shortcuts span {
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: -.01em;
+}
+
+/* ---------------------------- Rotina / card ------------------------------ */
+
+.food-routine-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 26px;
+  padding: 17px;
+  min-height: 132px;
+  border: 1px solid #2d312d;
+  border-radius: 19px;
+  background: linear-gradient(115deg, #151815 0%, #111311 62%, #1b2118 100%);
+}
+
+.food-routine-icon {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--food-lime);
+}
+.food-routine-icon svg { width: 43px; height: 43px; }
+
+.food-routine-copy { min-width: 0; flex: 1 1 auto; }
+
+.food-routine-copy h2 {
+  margin: 0 0 7px;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -.015em;
+}
+
+.food-routine-copy p {
+  margin: 0;
+  color: #b8beb6;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.food-cta {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--food-lime);
+  color: #10200a;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .02em;
+  cursor: pointer;
+}
+.food-cta span { font-size: 17px; margin-left: 4px; vertical-align: -1px; }
+
+/* ---------------------------- Receitas ---------------------------------- */
+
+.food-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+
+.food-section-head h2,
+.food-panel h2 {
+  margin: 0;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+
+.food-link {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--food-lime);
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.food-link span { font-size: 17px; vertical-align: -1px; }
+
+.food-recipe-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  padding: 2px 2px 12px;
+  margin-bottom: 8px;
+}
+.food-recipe-track::-webkit-scrollbar { height: 5px; }
+.food-recipe-track::-webkit-scrollbar-thumb { background: #3a4337; border-radius: 8px; }
+
+.food-loading { color: var(--food-muted); font-size: 13px; }
+
+.food-recipe-card {
+  position: relative;
+  flex: 0 0 210px;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 13px;
+  border: 1px solid #2c302c;
+  border-radius: 16px;
+  background: #121512;
+  color: var(--food-text);
+  text-align: left;
+  scroll-snap-align: start;
+}
+
+.food-recipe-photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: linear-gradient(135deg, #2b3327, #121512);
+  overflow: hidden;
+}
+.food-recipe-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.food-recipe-photo img.is-broken { display: none; }
+
+.food-fav {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 50%;
+  background: rgba(5, 6, 5, .66);
+  color: #fff;
+  cursor: pointer;
+}
+.food-fav svg { width: 18px; height: 18px; }
+.food-fav[aria-pressed="true"] { color: var(--food-lime); border-color: var(--food-lime); }
+.food-fav[aria-pressed="true"] svg { fill: currentColor; }
+
+.food-badge {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(5, 6, 5, .85);
+  border: 1px solid rgba(183, 243, 74, .4);
+  color: var(--food-lime);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.food-recipe-info { padding: 11px 12px 0; }
+.food-recipe-info h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -.015em;
+}
+.food-recipe-info p {
+  margin: 0 0 10px;
+  min-height: 32px;
+  color: #aeb5ac;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.food-recipe-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #e4e8e1;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.food-recipe-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.food-recipe-meta svg { width: 13px; height: 13px; color: #a8b0a6; }
+
+.food-recipe-open {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: 4px 12px 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--food-lime);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  cursor: pointer;
+}
+
+/* --------------------------------- Dica ---------------------------------- */
+
+.food-tip-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 132px;
+  padding: 18px 16px;
+  border: 1px solid #2b2f2b;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #131613 0%, #171a17 56%, rgba(35, 47, 28, .7) 100%);
+}
+.food-tip-card::after {
+  content: "DISCIPLINA TAMBÉM À MESA";
+  position: absolute;
+  right: 14px;
+  top: 18px;
+  max-width: 90px;
+  color: rgba(255, 255, 255, .12);
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.food-tip-icon { flex: 0 0 48px; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; border: 1px solid #465a31; color: var(--food-lime); }
+.food-tip-icon svg { width: 30px; height: 30px; }
+.food-tip-copy { flex: 1 1 auto; min-width: 0; position: relative; z-index: 1; }
+.food-tip-eyebrow { margin: 0 0 6px; color: #eef3e8; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+.food-tip-copy p:last-child { margin: 0; color: #b6beb2; font-size: 12px; line-height: 1.45; }
+.food-tip-card .food-link { align-self: flex-end; position: relative; z-index: 1; font-size: 11px; }
+
+/* ------------------------------- Painéis -------------------------------- */
+
+.food-panel-head { display: flex; align-items: center; gap: 13px; margin: 2px 0 18px; }
+.food-back {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #343a34;
+  border-radius: 12px;
+  background: #121512;
+  color: var(--food-lime);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+.food-panel-eyebrow { margin: 0 0 3px; color: var(--food-lime); font-size: 10px; font-weight: 800; letter-spacing: .14em; }
+.food-panel h2 { font-size: clamp(21px, 5vw, 28px); }
+
+.food-card {
+  padding: 16px;
+  margin-bottom: 13px;
+  border: 1px solid #2b2f2b;
+  border-radius: 16px;
+  background: var(--food-panel);
+}
+.food-card-title { margin: 0 0 7px; font-size: 15px; font-weight: 800; }
+.food-card p { color: var(--food-muted); font-size: 13px; line-height: 1.5; }
+.food-hint { margin: 8px 0 0; color: #8d968b; font-size: 11px; line-height: 1.45; }
+.food-strong { color: var(--food-text); font-weight: 700; }
+
+.food-form { display: grid; gap: 12px; }
+.food-field { display: grid; gap: 6px; min-width: 0; }
+.food-field label, .food-field-label { color: #e6ebe3; font-size: 12px; font-weight: 700; }
+.food-field input, .food-field select, .food-field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #3a4039;
+  border-radius: 11px;
+  background: #0c0f0c;
+  color: #f4f6f2;
+  font: inherit;
+  font-size: 14px;
+}
+.food-field textarea { min-height: 82px; resize: vertical; }
+.food-field input:focus, .food-field select:focus, .food-field textarea:focus { outline: 2px solid rgba(183, 243, 74, .55); outline-offset: 1px; }
+.food-field input::placeholder, .food-field textarea::placeholder { color: #70796e; }
+
+.food-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--food-lime);
+  border-radius: 11px;
+  background: var(--food-lime);
+  color: #10200a;
+  font-family: var(--fj-fonte-titulo, "Archivo Forja", sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.food-button.secondary { background: transparent; color: var(--food-lime); }
+.food-button.ghost { border-color: #384037; background: transparent; color: #e5eae2; }
+.food-button.small { min-height: 44px; padding: 0 12px; font-size: 10px; }
+.food-button:disabled { opacity: .45; cursor: not-allowed; }
+
+.food-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.food-inline-form { display: flex; gap: 8px; align-items: flex-end; }
+.food-inline-form .food-field { flex: 1 1 auto; }
+.food-inline-form .food-button { flex: 0 0 auto; }
+
+.food-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 0; }
+.food-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid #3a4238;
+  border-radius: 999px;
+  background: #171b16;
+  color: #e8ede5;
+  font-size: 12px;
+  cursor: pointer;
+}
+.food-chip.is-active { border-color: var(--food-lime); background: rgba(183, 243, 74, .13); color: var(--food-lime); }
+.food-chip-tag { border-color: #3b3f3b; color: #c9d1c7; }
+
+.food-empty {
+  padding: 26px 18px;
+  border: 1px dashed #3a4238;
+  border-radius: 16px;
+  background: #0d0f0d;
+  color: #b9c1b7;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+.food-empty strong { display: block; margin-bottom: 5px; color: #e8ede5; font-size: 14px; }
+.food-empty .food-button { margin-top: 12px; }
+
+.food-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.food-grid .food-recipe-card { flex: initial; width: 100%; }
+.food-results-count { margin: 4px 0 13px; color: #a9b2a7; font-size: 12px; }
+
+.food-match { margin: 9px 0 0; font-size: 11px; line-height: 1.5; color: #c3cbc0; }
+.food-match b { color: var(--food-lime); }
+.food-match em { font-style: normal; color: #f0b9a6; }
+
+.food-detail-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #2d322d;
+  border-radius: 18px;
+  background: #111411;
+  margin-bottom: 13px;
+}
+.food-detail-hero img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
+.food-detail-hero img.is-broken { display: none; }
+.food-detail-hero .food-badge { left: 14px; bottom: 14px; }
+.food-detail-body { padding: 15px; }
+.food-detail-body h3 { margin: 0 0 6px; font-size: 21px; line-height: 1.2; }
+.food-detail-body > p { margin: 0 0 13px; color: #b9c1b7; font-size: 13px; line-height: 1.5; }
+
+.food-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 15px; }
+.food-stat { padding: 10px 7px; border: 1px solid #2d322d; border-radius: 11px; background: #0e110e; text-align: center; }
+.food-stat strong { display: block; color: #f4f6f2; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.food-stat span { display: block; margin-top: 3px; color: #939d91; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; }
+
+.food-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.food-list li { color: #d6ddd3; font-size: 13px; line-height: 1.45; }
+.food-steps { counter-reset: food-step; display: grid; gap: 11px; padding: 0; margin: 0; list-style: none; }
+.food-steps li { position: relative; padding-left: 34px; color: #d6ddd3; font-size: 13px; line-height: 1.5; }
+.food-steps li::before {
+  counter-increment: food-step;
+  content: counter(food-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(183, 243, 74, .15);
+  color: var(--food-lime);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.food-subitem { padding: 12px 0; border-bottom: 1px solid #262b26; }
+.food-subitem:last-child { border-bottom: 0; }
+.food-subitem strong { color: #f2f5ef; font-size: 13px; }
+.food-subitem p { margin: 5px 0 0; color: #b5bdb2; font-size: 12px; line-height: 1.45; }
+.food-subitem small { display: block; margin-top: 4px; color: #7f8a7d; font-size: 10px; }
+
+.food-routine-grid { display: grid; gap: 10px; }
+.food-routine-day {
+  padding: 13px;
+  border: 1px solid #2b302b;
+  border-radius: 14px;
+  background: #101310;
+}
+.food-routine-day h3 { margin: 0 0 10px; color: var(--food-lime); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.food-routine-day .food-field label { font-size: 10px; color: #9ca598; text-transform: uppercase; letter-spacing: .06em; }
+.food-routine-meals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.food-routine-meals .food-field select { min-height: 40px; padding: 7px 6px; font-size: 11px; }
+.food-routine-day.food-highlight { border-color: var(--food-lime); box-shadow: 0 0 0 2px rgba(183, 243, 74, .18); }
+
+.food-tip-item { border-left: 2px solid var(--food-lime); padding-left: 13px; margin-bottom: 18px; }
+.food-tip-item:last-child { margin-bottom: 0; }
+.food-tip-item h3 { margin: 0 0 6px; font-size: 15px; }
+.food-tip-item p { margin: 0 0 9px; color: #b8c0b5; font-size: 13px; line-height: 1.5; }
+
+.food-budget-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 0;
+  border-top: 1px solid #2c312c;
+  font-size: 13px;
+}
+.food-budget-total strong { color: var(--food-lime); font-size: 20px; font-variant-numeric: tabular-nums; }
+.food-budget-ok { color: var(--food-lime); }
+.food-budget-over { color: #ffb09a; }
+
+.food-plan-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #252a25;
+  font-size: 12px;
+}
+.food-plan-row:last-child { border-bottom: 0; }
+.food-plan-row span:last-child { color: var(--food-lime); font-variant-numeric: tabular-nums; }
+
+.food-fav-inline { display: inline-flex; align-items: center; gap: 6px; }
+.food-fav-inline svg { width: 16px; height: 16px; }
+
+@media (min-width: 640px) {
+  .food-banner { min-height: 330px; padding: 30px 28px; }
+  .food-banner h1 { font-size: 54px; }
+  .food-shortcuts button { min-height: 124px; }
+  .food-shortcuts span { font-size: 12px; }
+  .food-recipe-track { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+  .food-recipe-card { flex: initial; width: 100%; }
+  .food-routine-meals .food-field select { font-size: 13px; }
+}
+
+@media (max-width: 359px) {
+  .bottom-nav-label { font-size: 9px; }
+}
+
+@media (max-width: 400px) {
+  .food-banner { min-height: 260px; padding: 20px 16px; }
+  .food-banner h1 { font-size: 31px; max-width: 68%; }
+  .food-banner-content p { font-size: 12px; max-width: 174px; }
+  .food-banner-side { right: 13px; bottom: 14px; font-size: 9px; max-width: 66px; max-height: 86px; }
+  .food-shortcuts { gap: 6px; }
+  .food-shortcuts button { min-height: 108px; padding: 10px 5px; }
+  .food-shortcuts svg { width: 25px; height: 25px; }
+  .food-shortcuts span { font-size: 10px; }
+  .food-routine-card { gap: 9px; padding: 13px; }
+  .food-routine-icon { flex-basis: 44px; width: 44px; height: 44px; }
+  .food-routine-icon svg { width: 36px; height: 36px; }
+  .food-routine-copy h2 { font-size: 15px; }
+  .food-routine-copy p { font-size: 11px; }
+  .food-cta { padding: 0 10px; font-size: 10px; }
+  .food-tip-card::after { display: none; }
+  .food-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .food-routine-meals { grid-template-columns: 1fr; }
+}
+
+html[data-forja-theme="contrast"] body[data-page="alimentacao"] .food-card,
+html[data-forja-theme="contrast"] body[data-page="alimentacao"] .food-routine-card,
+html[data-forja-theme="contrast"] body[data-page="alimentacao"] .food-tip-card {
+  border-color: #a6b6a2;
+  background: #0b0d0b;
+}

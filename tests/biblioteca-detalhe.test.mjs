@@ -96,32 +96,30 @@ function stubApproved(app, associations) {
 
 await test("B1. A aba Explorar abre a Biblioteca, sem tela intermediária", async () => {
   const home = await boot({}, "index.html");
-  const link = home.$('.bottom-nav-link[data-nav="explorar"]');
-  assert.ok(link, "barra inferior sem a aba Explorar");
+  const link = home.$('.home-shortcuts a[data-nav="explorar"]');
+  assert.ok(link, "tela Início sem o atalho Explorar");
   assert.equal(
     new URL(link.getAttribute("href"), home.w.location.href).pathname,
     "/forja/treino/biblioteca.html",
-    "a aba Explorar aponta para outro lugar"
+    "o atalho Explorar aponta para outro lugar"
   );
 
+  assert.ok(home.$('#home-explore-link[href="explorar/index.html"]'), "hub Explorar fora da Início");
   home.click(link);
-  await until(() => home.d.body.dataset.page === "biblioteca", "biblioteca aberta pela barra");
+  await until(() => home.d.body.dataset.page === "biblioteca", "biblioteca aberta pelo atalho");
   assert.equal(home.F.ROUTES.explorar, "treino/biblioteca.html");
   assert.equal(new URL(home.F.url("explorar"), home.w.location.href).pathname, "/forja/treino/biblioteca.html");
   assert.match(home.text("#catalog-heading"), /Biblioteca de exercícios/);
-  /* A própria biblioteca é a página ativa da aba Explorar. */
-  assert.equal(home.$('.bottom-nav-link[aria-current="page"]').getAttribute("data-nav"), "explorar");
+  /* A Biblioteca fica sob a aba Treino da navegação inferior. */
+  assert.equal(home.$('.bottom-nav-link[aria-current="page"]').getAttribute("data-nav"), "treino");
 
-  /* Nenhuma página manda "Explorar" para o hub antigo. */
-  const pages = ["index.html", "treino/index.html", "progresso/index.html", "configuracoes/index.html"];
-  for (const page of pages) {
+  /* A barra inferior não tem mais Explorar: a Alimentação ocupa esse espaço. */
+  for (const page of ["index.html", "treino/index.html", "progresso/index.html", "configuracoes/index.html"]) {
     const app = await boot({}, page);
-    const href = app.$('.bottom-nav-link[data-nav="explorar"]').getAttribute("href");
-    assert.equal(
-      new URL(href, app.w.location.href).pathname,
-      "/forja/treino/biblioteca.html",
-      "aba Explorar aponta para outro lugar em " + page
-    );
+    assert.equal(app.$$(".bottom-nav-link").length, 5);
+    assert.equal(app.$('.bottom-nav-link[data-nav="explorar"]'), null,
+      "Explorar não deve ocupar a barra inferior em " + page);
+    assert.ok(app.$('.bottom-nav-link[data-nav="alimentacao"]'), "Alimentação ausente em " + page);
     app.close();
   }
 });
@@ -648,7 +646,6 @@ await test("B13. Editor, execução, hub antigo e página do Atlas continuam fun
   /* O hub de descoberta continua vivo como "descobrir". */
   const hub = await boot({}, "explorar/index.html");
   assert.equal(hub.d.body.dataset.page, "explorar");
-  assert.ok(hub.$(".bottom-nav-link[data-nav='explorar']"));
   const toAtlas = hub.$('a[href*="atlas"]');
   assert.ok(toAtlas, "hub sem link para o atlas");
 

@@ -161,11 +161,12 @@ await runTest("ATLAS 1. Página carrega escolha de exercício, modelo anterior/p
   assert.match(app.text(".atlas-disclosure"), /projeções funcionais aproximadas/i);
   assert.match(app.text(".atlas-disclosure"), /músculos profundos/i);
 
-  /* Navegação inferior: cinco destinos, Explorar atual. */
+  /* Navegação inferior: cinco destinos, Treino ativo nas telas de exploração. */
   const nav = app.$$(".bottom-nav-link");
   assert.equal(nav.length, 5, "A barra inferior precisa manter cinco destinos");
   assert.equal(app.$$('.bottom-nav-link[aria-current="page"]').length, 1);
-  assert.match(app.$('.bottom-nav-link[aria-current="page"]').textContent, /Explorar/);
+  assert.match(app.$('.bottom-nav-link[aria-current="page"]').textContent, /Treino/);
+  assert.ok(fs.existsSync(path.join(repoRoot, "alimentacao/index.html")));
   assert.ok(fs.existsSync(path.join(repoRoot, "explorar/index.html")));
   /*
     O hub Explorar é renderizado por JS (os cartões de recursos nascem em

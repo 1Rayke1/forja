@@ -626,7 +626,7 @@ await runTest("14. Biblioteca: folha nova escopada, com regras de 390 px e deskt
 /* 15. Barra inferior                                                  */
 /* ------------------------------------------------------------------ */
 
-await runTest("15. Biblioteca: barra inferior com cinco itens e “Explorar” ativa", async () => {
+await runTest("15. Biblioteca: barra inferior com cinco itens e “Treino” ativa", async () => {
   const app = await boot({}, PAGE);
   await wait(200);
 
@@ -636,9 +636,9 @@ await runTest("15. Biblioteca: barra inferior com cinco itens e “Explorar” a
     "Só um item pode estar marcado como página atual");
 
   const ativo = app.$$(".bottom-nav-link[aria-current=page]")[0];
-  assert.match(chave(ativo.textContent), /explorar/, "“Explorar” deveria ser o item ativo");
-  assert.match(ativo.getAttribute("href"), /biblioteca\.html$/,
-    "“Explorar” deveria continuar apontando para a Biblioteca");
+  assert.match(chave(ativo.textContent), /treino/, "“Treino” deveria ser o item ativo");
+  assert.match(ativo.getAttribute("href"), /treino\/index\.html$/,
+    "A aba Treino deveria apontar para o hub de treinos");
 
   assertNoErrors(app, "barra inferior");
 });

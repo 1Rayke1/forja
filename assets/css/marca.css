@@ -661,6 +661,13 @@ a.ui-button:active {
     padding-right: 0;
     letter-spacing: 0;
   }
+
+  /* "Alimentação" é o rótulo mais longo dos cinco destinos. */
+  .bottom-nav-label {
+    font-size: 9px;
+    overflow: visible;
+    text-overflow: clip;
+  }
 }
 
 .bottom-nav-link:hover {

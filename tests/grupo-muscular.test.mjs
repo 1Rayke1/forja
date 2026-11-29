@@ -552,13 +552,13 @@ await runTest("17. Voltar leva à Biblioteca com modalidade e região preservada
 /* 18. Barra inferior                                                  */
 /* ------------------------------------------------------------------ */
 
-await runTest("18. Barra inferior com cinco itens e Explorar ativa", async () => {
+await runTest("18. Barra inferior com cinco itens e Treino ativa", async () => {
   const app = await abrir("academia", "pernas");
 
   const links = app.$$(".bottom-nav-link");
   assert.equal(links.length, 5, "A barra inferior deve ter cinco itens");
   assert.equal(app.$$(".bottom-nav-link[aria-current=page]").length, 1);
-  assert.match(chave(app.$$(".bottom-nav-link[aria-current=page]")[0].textContent), /explorar/);
+  assert.match(chave(app.$$(".bottom-nav-link[aria-current=page]")[0].textContent), /treino/);
 
   /* O último card não pode ficar escondido atrás da barra. */
   const css = fs.readFileSync(path.join(repoRoot, "assets/css/grupo.css"), "utf8");

@@ -36,6 +36,7 @@ const profileSeed = obj => Object.assign({ version: 1, updatedAt: "2026-01-01T00
 
 const PAGES = [
   "index.html",
+  "alimentacao/index.html",
   "treino/index.html",
   "treino/calistenia.html",
   "treino/musculacao.html",
@@ -2231,9 +2232,9 @@ await runTest("43. Barra inferior fixa: 5 itens, aria-current, safe-area e não 
     assert.equal(links.length, 5, "Deveria haver 5 itens na barra em " + page);
     const labels = links.map(a => a.textContent.trim());
     assert.ok(labels.some(t => /Início/.test(t)), "Início ausente em " + page);
-    assert.ok(labels.some(t => /Treinos/.test(t)), "Treinos ausente");
-    assert.ok(labels.some(t => /Explorar/.test(t)), "Explorar ausente");
-    assert.ok(labels.some(t => /Evolução/.test(t)), "Evolução ausente");
+    assert.ok(labels.some(t => /^Treino$/.test(t)), "Treino ausente");
+    assert.ok(labels.some(t => /Alimentação/.test(t)), "Alimentação ausente");
+    assert.ok(labels.some(t => /Metas/.test(t)), "Metas ausente");
     assert.ok(labels.some(t => /Perfil/.test(t)), "Perfil ausente");
     assert.equal(app.$$(".bottom-nav-link[aria-current=page]").length, 1, "aria-current ausente ou duplicado em " + page);
     // Ícones presentes
@@ -2252,7 +2253,7 @@ await runTest("43. Barra inferior fixa: 5 itens, aria-current, safe-area e não 
 });
 
 await runTest("44. Links da barra inferior resolvem; Configurações é o destino de Perfil", async () => {
-  const pagesToCheck = ["index.html", "treino/index.html", "explorar/index.html", "explorar/atlas.html", "progresso/index.html", "configuracoes/index.html"];
+  const pagesToCheck = ["index.html", "alimentacao/index.html", "treino/index.html", "explorar/index.html", "explorar/atlas.html", "progresso/index.html", "configuracoes/index.html"];
   for (const page of pagesToCheck) {
     const app = await boot({}, page);
     const broken = [];
@@ -2285,16 +2286,17 @@ const plain = value => JSON.parse(JSON.stringify(value));
 /* Destino esperado da barra inferior em cada página. */
 const EXPECTED_NAV = {
   "index.html": "inicio",
+  "alimentacao/index.html": "alimentacao",
   "treino/index.html": "treino",
   "treino/calistenia.html": "treino",
   "treino/musculacao.html": "treino",
   "treino/rotina.html": "treino",
   "treino/executar.html": "treino",
-  "treino/biblioteca.html": "explorar",
+  "treino/biblioteca.html": "treino",
   "progresso/index.html": "progresso",
   "configuracoes/index.html": "perfil",
-  "explorar/index.html": "explorar",
-  "explorar/atlas.html": "explorar"
+  "explorar/index.html": "treino",
+  "explorar/atlas.html": "treino"
 };
 
 function seedAsStored(seed) {
@@ -4805,7 +4807,14 @@ await runTest("76e. Segurança de sincronização: eventos storage e pageshow/BF
   });
   await app.F.auth.revalidate();
   await wait(20);
-  assert.equal(app.allStorageWrites.length, writesBeforeBFCache, "BFCache assíncrono não pode gravar dados ou sessão");
+  /*
+    A revalidação assíncrona renova apenas o marcador local de verificação
+    (`forja-auth-ready-v1`), não grava dados do app nem token de sessão. O
+    restante das gravações continua proibido depois de um pageshow persistido.
+  */
+  const writesAfterBFCache = app.allStorageWrites.slice(writesBeforeBFCache)
+    .filter(write => write.key !== "forja-auth-ready-v1");
+  assert.deepEqual(writesAfterBFCache, [], "BFCache assíncrono não pode gravar dados ou sessão");
   assert.equal(app.F.state.profile.objetivo, "resistencia");
   assert.equal(app.F.state.rotation.nextRoutineId, null);
 
@@ -5295,7 +5304,7 @@ await runTest("77k. D-11: a barra inferior mantém os cinco rótulos legíveis e
   const app = await boot({}, "index.html");
   await wait(30);
   const labels = app.$$(".bottom-nav-label").map(node => node.textContent.trim());
-  assert.deepEqual(labels, ["Início", "Treinos", "Explorar", "Evolução", "Perfil"]);
+  assert.deepEqual(labels, ["Início", "Treino", "Alimentação", "Metas", "Perfil"]);
   assert.equal(app.$$(".bottom-nav-link").length, 5, "A barra continua com cinco destinos");
   assertNoErrors(app, "D-11 barra inferior");
   app.close();

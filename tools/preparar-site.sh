@@ -30,7 +30,7 @@ mkdir -p "$OUT"
 # Caminhos relativos idênticos aos do repositório: preserva data-root, F.url(),
 # navegação e imagens quando o site é servido sob /forja/.
 cp -R "$ROOT/index.html" "$ROOT/login.html" \
-      "$ROOT/admin" "$ROOT/configuracoes" "$ROOT/explorar" "$ROOT/exercicio" "$ROOT/onboarding" \
+      "$ROOT/admin" "$ROOT/alimentacao" "$ROOT/configuracoes" "$ROOT/explorar" "$ROOT/exercicio" "$ROOT/onboarding" \
       "$ROOT/progresso" "$ROOT/treino" \
       "$ROOT/assets" "$OUT/"
 
@@ -129,6 +129,9 @@ for p in index.html login.html assets/css/login.css assets/js/forja-login.js \
          assets/css/exercicio.css \
          assets/js/forja-exercicio.js \
          assets/videos/exercicios/manifest.json \
+         alimentacao/index.html assets/css/alimentacao.css \
+         assets/js/forja-alimentacao-store.js assets/js/forja-alimentacao-dados.js \
+         assets/js/forja-alimentacao.js \
          configuracoes/index.html explorar/index.html explorar/atlas.html \
          onboarding/index.html progresso/index.html \
          treino/index.html treino/rotina.html treino/executar.html \

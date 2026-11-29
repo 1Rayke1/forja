@@ -472,18 +472,21 @@
   function markCurrentNav(pageName) {
     const map = {
       inicio: "inicio",
+      alimentacao: "alimentacao",
       treino: "treino",
       calistenia: "treino",
       musculacao: "treino",
-      biblioteca: "explorar",
-      grupo: "explorar",
-      atlas: "explorar",
+      /* Explorar continua nas telas Início, Biblioteca e atlas; a aba inferior
+         agora representa Alimentação, então o destino de treinos fica ativo. */
+      biblioteca: "treino",
+      grupo: "treino",
+      atlas: "treino",
       rotina: "treino",
       executar: "treino",
       progresso: "progresso",
       configuracoes: "perfil",
       onboarding: "perfil",
-      explorar: "explorar",
+      explorar: "treino",
       perfil: "perfil"
     };
 
