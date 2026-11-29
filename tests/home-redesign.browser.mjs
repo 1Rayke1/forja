@@ -29,13 +29,13 @@ try {
   assert.match(await page.$eval('.home-summary-goal', n => n.textContent), /1\/4 treinos/);
   assert.equal(await page.$eval('.home-summary-ring', n => n.getAttribute('aria-label')), 'Meta semanal: 25%');
   assert.match(await page.$eval('.home-summary-stats', n => n.textContent), /1Treinos concluídos/);
-  for (const selector of ['.home-shortcuts a[href="progresso/index.html"]', '.home-shortcuts a[href="explorar/index.html"]', '.home-shortcuts a[href="progresso/index.html#progress-goals-heading"]', ...['inicio','treino','explorar','progresso','perfil'].map(name => '.bottom-nav-link[data-nav="' + name + '"]')]) {
+  for (const selector of ['.home-shortcuts a[href="progresso/index.html"]', '.home-shortcuts a[href="treino/biblioteca.html"]', '.home-shortcuts a[href="progresso/index.html#progress-goals-heading"]', ...['inicio','treino','alimentacao','progresso','perfil'].map(name => '.bottom-nav-link[data-nav="' + name + '"]')]) {
     const href = await page.$eval(selector, n => n.href);
     await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}), page.click(selector)]);
     assert.equal(page.url(), href);
     await page.goto(server.origin+'/forja/',{waitUntil:'networkidle0'}); await waitReady(page);
   }
-  for (const link of ['.home-shortcuts a[href="progresso/index.html"]','.home-shortcuts a[href="explorar/index.html"]','.home-shortcuts a[href="progresso/index.html#progress-goals-heading"]','.bottom-nav-link','#home-explore-grid a']) {
+  for (const link of ['.home-shortcuts a[href="progresso/index.html"]','.home-shortcuts a[href="treino/biblioteca.html"]','.home-shortcuts a[href="progresso/index.html#progress-goals-heading"]','.bottom-nav-link','#home-explore-grid a']) {
     const hrefs = await page.$$eval(link, xs=>xs.map(x=>x.href));
     for (const href of hrefs) assert.equal((await page.goto(href,{waitUntil:'domcontentloaded'})).status(),200,href);
     await page.goto(server.origin+'/forja/',{waitUntil:'networkidle0'}); await waitReady(page);

@@ -20,6 +20,7 @@
   F.ROUTES = Object.freeze({
     inicio: "index.html",
     login: "login.html",
+    alimentacao: "alimentacao/index.html",
     treino: "treino/index.html",
     calistenia: "treino/calistenia.html",
     musculacao: "treino/musculacao.html",
@@ -65,7 +66,11 @@
     appearance: "forja-aparencia-v1",
     goals: "forja-treino-metas-v1",
     rotation: "forja-treino-rotacao-v1",
-    profile: "forja-perfil-v1"
+    profile: "forja-perfil-v1",
+    alimentacaoFavoritos: "forja-alimentacao-favoritos-v1",
+    alimentacaoDespensa: "forja-alimentacao-despensa-v1",
+    alimentacaoRotina: "forja-alimentacao-rotina-v1",
+    alimentacaoPreferencias: "forja-alimentacao-preferencias-v1"
   });
 
   /* Versão publicada do aplicativo (package.json). Não é a versão do formato
@@ -399,6 +404,10 @@
     goals: null,
     rotation: null,
     profile: null,
+    alimentacaoFavoritos: [],
+    alimentacaoDespensa: [],
+    alimentacaoRotina: null,
+    alimentacaoPreferencias: null,
     /* Metadados por chave: existia, estava corrompido, perdeu itens. */
     storageInfo: {},
     bootNotices: [],

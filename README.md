@@ -45,6 +45,26 @@ Functions (veja `docs/planejamento-inteligente.md`, `docs/videos-youtube.md` e
 privado do backend, nunca no frontend. Sem essas Functions, após autenticar com
 Google, o app mantém o plano local, os vídeos oficiais e as ilustrações.
 
+## Alimentação
+
+A tela `alimentacao/index.html` faz parte do casco do app: mesma autenticação,
+barra inferior, backup, sincronização e tema das demais páginas. A navegação
+inferior é Início, Treino, **Alimentação**, Metas e Perfil; o Explorar continua
+acessível na tela Início (atalho para a Biblioteca e links para o hub/atlas).
+
+Toda a funcionalidade roda sem serviços externos: a biblioteca de receitas,
+as substituições e as dicas moram em `assets/js/forja-alimentacao-dados.js`.
+Os cálculos nutricionais ficam indisponíveis enquanto não houver referências
+confiáveis verificadas por alimento e unidade. Busca por nome/categoria,
+despensa, orçamento, substituições, rotina semanal, favoritos e planos são
+implementados em `assets/js/forja-alimentacao.js`. Custos são **indicativos**,
+não preços de mercado.
+
+Favoritos, ingredientes em casa, rotina e preferências de orçamento usam
+chaves aditivas (`forja-alimentacao-*-v1`), registradas em
+`assets/js/forja-alimentacao-store.js`. Elas entram no backup e na nuvem como
+qualquer outro dado da conta; abrir a tela não cria chaves.
+
 ## Ilustrações de exercícios
 
 As demonstrações visuais usam um subconjunto do catálogo livre da RepDB.

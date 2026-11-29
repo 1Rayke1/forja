@@ -59,3 +59,17 @@ body[data-page="inicio"] .bottom-nav-link.is-active { color:var(--home-accent); 
 @media(max-width:370px) { .home-consistency { padding:12px; gap:8px; }.home-quote { flex-basis:38px; height:38px; }.home-streak { padding-left:8px; }.home-summary-layout { grid-template-columns:1fr; }.home-summary-stats { border-left:0; border-top:1px solid #383a38; padding:12px 0 0; grid-template-columns:repeat(3,minmax(0,1fr)); }.home-summary-stat { align-items:flex-start; }.home-summary-stat .ui-icon { display:none; }.home-explore-photo-card { padding:7px; }.home-explore-photo-card span { font-size:10px; } }
 
 body[data-page="inicio"] .home-deep[hidden] { display:none; }
+
+/* Ponto de aviso do sino: só aparece com pendência concreta (forja-inicio.js). */
+body[data-page="inicio"] .home-icon-button { position: relative; }
+body[data-page="inicio"] .home-notifications-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--home-accent);
+  box-shadow: 0 0 0 2px #050605;
+}
+body[data-page="inicio"] .home-notifications-dot[hidden] { display: none; }

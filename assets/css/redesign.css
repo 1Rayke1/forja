@@ -271,7 +271,7 @@ body[data-page="perfil"] .check-row input { accent-color: var(--fj-accent); }
 @media (max-width: 380px) {
   .bottom-nav-inner { width: 100%; gap: 0; }
   .bottom-nav-link { padding-inline: 0; letter-spacing: 0; }
-  .bottom-nav-label { font-size: 10px; letter-spacing: 0; overflow: visible; text-overflow: clip; }
+  .bottom-nav-label { font-size: 9px; letter-spacing: 0; overflow: visible; text-overflow: clip; }
   main.container, .site-header-inner { width: calc(100% - 24px); }
   main.container { padding-top: 19px; }
   .site-header-inner { min-height: 62px; }
