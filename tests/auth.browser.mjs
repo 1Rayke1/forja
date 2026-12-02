@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { launchBrowser, startServer, waitReady, waitLogin } from './helpers/browser.mjs';
 import { installBrowserAuth, browserSetSession } from './helpers/browser-auth.mjs';
 import { AuthFixture, USERS, PROFILE, AUTH_STORAGE_KEY, AUTH_URL, DATA_PREFIX, COPY_KEY, completedJournal, checksum } from './helpers/auth-fixture.mjs';
-import { userResponse, within, holdNavigations } from './helpers/auth-concurrency.mjs';
+import { userResponse, holdResponse, within, holdNavigations } from './helpers/auth-concurrency.mjs';
 const localServer = await startServer();
 const browser = await launchBrowser({ enforceWebSecurity: true });
 const browserArgs = browser.process().spawnargs;
@@ -41,9 +41,9 @@ const until = async (page, callback, ...args) => {
   throw new Error('Condição não atingida: ' + JSON.stringify(state));
 };
 try {
-  await test('1. Acesso direto às 15 páginas exige Google', async ({ fixture, page }) => {
+  await test('1. Acesso direto às 16 páginas exige Google', async ({ fixture, page }) => {
     await installBrowserAuth(page, fixture, localServer.origin, { local: {} });
-    const routes = ['index.html','onboarding/index.html','treino/index.html','treino/calistenia.html','treino/musculacao.html','treino/biblioteca.html','treino/grupo.html','treino/rotina.html','treino/executar.html','progresso/index.html','explorar/index.html','explorar/atlas.html','exercicio/index.html','configuracoes/index.html','admin/exercicios.html'];
+    const routes = ['index.html','onboarding/index.html','treino/index.html','treino/calistenia.html','treino/musculacao.html','treino/biblioteca.html','treino/grupo.html','treino/rotina.html','treino/executar.html','alimentacao/index.html','progresso/index.html','explorar/index.html','explorar/atlas.html','exercicio/index.html','configuracoes/index.html','admin/exercicios.html'];
     for (const route of routes) {
       await goto(page, base + route); await waitLogin(page);
       assert.equal(new URL(page.url()).searchParams.get('next'), route);
@@ -239,7 +239,7 @@ try {
   await test('13e. Navegação normal entre páginas permanece protegida', async ({ fixture, page }) => {
     await installBrowserAuth(page, fixture, localServer.origin); await goto(page, base); await waitReady(page);
     // Com sessão válida, cada página autenticada é liberada (não aparece a tela de verificação).
-    const routes = ['treino/index.html', 'configuracoes/index.html', 'progresso/index.html', 'explorar/index.html'];
+    const routes = ['treino/index.html', 'alimentacao/index.html', 'configuracoes/index.html', 'progresso/index.html', 'explorar/index.html'];
     for (const route of routes) {
       await goto(page, base + route); await waitReady(page);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'ready', 'página autenticada deve liberar em ' + route);
@@ -520,6 +520,106 @@ try {
       assert.equal(await page.evaluate(() => Forja.state.profile.nomeExibicao), 'Conta B');
       assert.equal(fixture.requests.some(r => r.url.includes('/auth/v1/logout')), false);
     } finally { old.restore(); }
+  });
+  await test('30. Acesso deslogado a Alimentação preserva ?next= e retorna após login Google', async ({ fixture, page }) => {
+    const local = fixture.seed(USERS.A, { [P]: PROFILE }); delete local[AUTH_STORAGE_KEY];
+    await installBrowserAuth(page, fixture, localServer.origin, { local });
+    await goto(page, base + 'alimentacao/index.html?aba=rotina'); await waitLogin(page);
+    assert.equal(new URL(page.url()).searchParams.get('next'), 'alimentacao/index.html?aba=rotina');
+    await page.waitForSelector('#google-login:not([disabled])');
+    await page.click('#google-login');
+    await until(page, () => document.body?.dataset.page === 'alimentacao' && document.documentElement.dataset.forjaAuth === 'ready');
+    await waitReady(page);
+    assert.equal(page.url(), base + 'alimentacao/index.html?aba=rotina');
+    assert.equal(await page.evaluate(() => Forja.auth.isVerified()), true);
+    assert.equal(await page.evaluate(() => Forja.auth.user.id), USERS.A);
+  });
+  await test('31. Troca de conta na mesma aba (onAuthStateChange) bloqueia UI imediatamente sem vazar dados da conta anterior', async ({ fixture, page }) => {
+    const local = fixture.seed(USERS.A, { [P]: { ...PROFILE, nomeExibicao: 'Conta A' } });
+    local[DATA_PREFIX(USERS.B) + P] = JSON.stringify({ ...PROFILE, nomeExibicao: 'Conta B' });
+    local[COPY_KEY(USERS.B)] = completedJournal(USERS.B);
+    await installBrowserAuth(page, fixture, localServer.origin, { local });
+    await goto(page, base); await waitReady(page);
+    assert.equal(await page.evaluate(() => Forja.state.profile.nomeExibicao), 'Conta A');
+
+    const b = fixture.issue(USERS.B);
+    let hits = 0;
+    const hold = holdResponse(fixture, (url, options) => url.endsWith('/auth/v1/user') &&
+      new Headers(options.headers).get('authorization') === 'Bearer ' + b.access_token && ++hits === 2);
+    const resume = await holdNavigations(page);
+    try {
+      await browserSetSession(page, b);
+      await within(hold.entered, 'verificação de B não iniciou');
+      // Imediatamente após onAuthStateChange e ainda durante o getUser(B):
+      // a UI de A já está travada, oculta e sem escrita nem marcador pronto.
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'locked');
+      assert.equal(await page.$eval('#conteudo', el => getComputedStyle(el).display), 'none');
+      assert.equal(await page.evaluate(() => Forja.auth.canWrite()), false);
+      assert.equal(await page.evaluate(() => localStorage.getItem('forja-auth-ready-v1')), null);
+
+      hold.release(); await within(hold.completed, 'verificação de B não concluiu');
+      await until(page, id => window.Forja?.auth?.isVerified(id), USERS.B);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'locked', 'UI antiga de A nunca pode reabrir para B');
+
+      await resume();
+      await until(page, id => window.Forja?.auth?.user?.id === id && document.documentElement.dataset.forjaAuth === 'ready', USERS.B);
+      await waitReady(page);
+      assert.equal(await page.evaluate(() => Forja.state.profile.nomeExibicao), 'Conta B');
+      assert.equal(await page.evaluate(() => Forja.auth.canWrite()), true);
+    } finally { hold.restore(); }
+  });
+  await test('32. Rotação/refresh na mesma aba da mesma conta (onAuthStateChange) preserva revalidação silenciosa', async ({ fixture, page }) => {
+    await installBrowserAuth(page, fixture, localServer.origin, { local: fixture.seed(USERS.A, { [P]: { ...PROFILE, nomeExibicao: 'Conta A' } }) });
+    await goto(page, base); await waitReady(page);
+    await page.evaluate(() => {
+      window.__authTransitions = [];
+      new MutationObserver(() => {
+        const value = document.documentElement.dataset.forjaAuth;
+        if (value) window.__authTransitions.push(value);
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-forja-auth'] });
+    });
+
+    const hold = holdResponse(fixture, (url, options) => url.endsWith('/auth/v1/user') &&
+      new Headers(options.headers).get('authorization') !== 'Bearer ' + fixture.defaultSession.access_token);
+    try {
+      await page.evaluate(() => { window.__refreshing = Forja.auth.client.auth.refreshSession(); });
+      await within(hold.entered, 'revalidação silenciosa após refresh não iniciou');
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'ready');
+      assert.ok(await page.evaluate(() => localStorage.getItem('forja-auth-ready-v1')));
+
+      hold.release(); await within(hold.completed, 'revalidação silenciosa não concluiu');
+      const result = await page.evaluate(() => window.__refreshing.then(r => ({ error: r.error?.message || null })));
+      assert.equal(result.error, null);
+      await until(page, id => window.Forja?.auth?.isVerified(id) && window.Forja?.auth?.canWrite(), USERS.A);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'ready');
+      assert.equal(await page.evaluate(() => window.__authTransitions.includes('locked')), false);
+      assert.equal(await page.evaluate(() => Forja.state.profile.nomeExibicao), 'Conta A');
+    } finally { hold.restore(); }
+  });
+  await test('33. Login sem perfil redireciona ao onboarding sem flash da Home (warm ou ready)', async ({ fixture, page }) => {
+    const local = fixture.seed(USERS.A, {}); delete local[AUTH_STORAGE_KEY];
+    await installBrowserAuth(page, fixture, localServer.origin, { local });
+    await page.evaluateOnNewDocument(() => {
+      if (!/\/forja\/(?:index\.html)?$/.test(location.pathname)) return;
+      const push = val => {
+        if (!val) return;
+        const trace = JSON.parse(sessionStorage.getItem('__home_auth_trace') || '[]');
+        if (trace[trace.length - 1] !== val) {
+          trace.push(val);
+          sessionStorage.setItem('__home_auth_trace', JSON.stringify(trace));
+        }
+      };
+      new MutationObserver(() => push(document.documentElement?.dataset?.forjaAuth))
+        .observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-forja-auth'] });
+      document.addEventListener('DOMContentLoaded', () => push(document.documentElement?.dataset?.forjaAuth));
+    });
+    await goto(page, base + 'login.html');
+    await page.waitForSelector('#google-login:not([disabled])');
+    await page.click('#google-login');
+    await until(page, () => document.body?.dataset.page === 'onboarding' && document.documentElement.dataset.forjaAuth === 'ready');
+    await waitReady(page);
+    const trace = await page.evaluate(() => JSON.parse(sessionStorage.getItem('__home_auth_trace') || '[]'));
+    assert.deepEqual(trace, ['locked'], 'Home exibiu estado inesperado antes do onboarding: ' + JSON.stringify(trace));
   });
 } finally { await browser.close(); await localServer.close(); }
 assert.ok(passed + failed > 0 && (!selectedCase || passed + failed === 1), 'filtro não selecionou exatamente o cenário solicitado');
