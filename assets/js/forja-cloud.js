@@ -41,6 +41,15 @@
     storage.setItem(key, JSON.stringify(value));
   }
   const storageKey = (uid, part) => `forja-auth-sync-v1:${uid}:${part}`;
+  function isRoutineAddress(key) {
+    try {
+      const address = JSON.parse(key);
+      return Array.isArray(address) && address.length === 2 &&
+        address[0] === 'routines' && typeof address[1] === 'string' && address[1].length > 0;
+    } catch {
+      return false;
+    }
+  }
   // A separate slot per writer/key keeps two tabs editing the same localStorage
   // aggregate from erasing each other's intent. Coalesce during long outages.
   function unpack(text) {
@@ -263,16 +272,23 @@
       archive(ctx, withLegacy[profile], rows[profile]);
       withLegacy[profile] = rows[profile];
     }
-    // Durable deletion markers also cover a pre-sync device: it has no common
-    // ancestor and would otherwise import its old copy as a new record.
+    // Routine rows are keyed by immutable IDs. Keep their tombstones durable
+    // across devices, even when a device has a cache whose base predates the
+    // deleted row. Also upgrade deletions made by older clients (which removed
+    // the remote row without publishing a marker) when the common base proves
+    // that the routine used to exist.
     const tombstones = { ...base[settings]?.removed, ...rows[settings]?.removed };
+    for (const key of Object.keys(base)) {
+      if (key !== settings && !(key in withLegacy)) tombstones[key] = true;
+      if (isRoutineAddress(key) && !(key in rows)) tombstones[key] = true;
+    }
+    // Preserve the existing first-sync guard for other deleted domain keys.
     for (const key of Object.keys(tombstones)) {
       if (!saved && !rows[key] && withLegacy[key]) {
         archive(ctx, withLegacy[key], null);
         delete withLegacy[key];
       }
     }
-    for (const key of Object.keys(base)) if (key !== settings && !(key in withLegacy)) tombstones[key] = true;
     if (Object.keys(tombstones).length) (withLegacy[settings] ||= {}).removed = tombstones;
     const deletedPaths = { ...base[settings]?.deletedPaths, ...rows[settings]?.deletedPaths };
     for (const key of Object.keys(base))
@@ -286,7 +302,23 @@
       for (const path of Object.keys(deletedPaths))
         C.pruneMissing(withLegacy, rows, JSON.parse(path), (v) => archive(ctx, v, null));
     if (Object.keys(deletedPaths).length) (withLegacy[settings] ||= {}).deletedPaths = deletedPaths;
-    const desired = C.merge(base, withLegacy, rows, () => archive(ctx, local, rows));
+    const merged = C.merge(base, withLegacy, rows, () => archive(ctx, local, rows));
+    // The three-way merge may return one input object by reference on a fast
+    // path; pruning the candidate must not mutate the fetched server snapshot.
+    let desired = JSON.parse(JSON.stringify(merged));
+    // Deletion metadata is monotonic: an older client or stale settings row may
+    // omit it, so restore the union after the ordinary three-way field merge.
+    if (Object.keys(tombstones).length) {
+      (desired[settings] ||= {}).removed = { ...desired[settings]?.removed, ...tombstones };
+    }
+    // A tombstoned ID must not be reintroduced by a device with a stale/empty
+    // base, nor by an older client that writes the deleted row back remotely.
+    // Keep the losing copy in the conflict archive before pruning it locally.
+    for (const key of Object.keys(tombstones)) {
+      if (!tombstones[key] || !isRoutineAddress(key) || !Object.hasOwn(desired, key)) continue;
+      archive(ctx, desired[key], null);
+      delete desired[key];
+    }
     const next = C.decode(desired);
     // Progress summaries are a projection; interrupted multi-row commits can
     // leave the summary missing or stale. Repair from the full training record.
