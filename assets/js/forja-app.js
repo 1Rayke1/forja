@@ -56,13 +56,12 @@
   }
 
   /*
-    Continuação do boot a partir de um usuário CUJO a sessão já foi
-    verificada (getUser). A interface é liberada imediatamente após a
-    verificação: a recuperação dos dados (vinculação, journal, hidratação
-    remota) acontece por trás da tela autenticada, sem manter a tela
-    "Verificando sua sessão…" visível além do necessário. A segurança
-    não muda: a escrita continua bloqueada até a ligação dos dados, e
-    qualquer mudança de sessão durante a recuperação reinicia o fluxo.
+    Continuação do boot a partir de um usuário cuja sessão já foi verificada
+    (getUser). Vincula/hidrata os dados da conta e verifica a configuração
+    obrigatória de perfil ANTES de liberar a interface autenticada (unlock),
+    evitando flash da Home quando o usuário precisa ir ao onboarding. A escrita
+    permanece bloqueada até a ligação dos dados, e qualquer mudança de sessão
+    durante a recuperação reinicia o fluxo.
   */
   async function continueBoot(actualUser) {
     try {
@@ -76,13 +75,11 @@
     // O vínculo do legado pode ter exibido o painel de consentimento através
     // do gate (bloqueio temporário). O bootData roda antes do unlock final,
     // de modo que, quando a interface é liberada, o estado já está completo
-    // (e o "ready" não aparece antes da hidratação dos dados).
+    // (e o "ready" não aparece antes da hidratação dos dados nem antes da
+    // checagem de onboarding obrigatório).
     prepareSkipTarget();
     F.bootData();
     if (typeof F.applyAppearance === "function") F.applyAppearance();
-    // Liberação definitiva: a interface autenticada fica pronta somente
-    // depois da hidratação dos dados.
-    if (!F.auth.unlock(actualUser.id, true)) return;
 
     const name = F.pageName();
     /*
@@ -94,11 +91,16 @@
       saveProfile retornar sucesso.
     */
     if (name !== "onboarding" && !F.profileIsConfigured(F.state.profile)) {
+      F.auth.gate("Abrindo seu cadastro inicial…", false);
       F.auth.setReturn(F.auth.safeReturn(global.location.href) || "index.html");
       F.navigate(F.url("onboarding"));
       resolveReady({ redirected: true });
       return;
     }
+
+    // Liberação definitiva: a interface autenticada fica pronta somente
+    // depois da hidratação dos dados e da verificação do perfil obrigatório.
+    if (!F.auth.unlock(actualUser.id, true)) return;
 
     if (name !== "onboarding") F.auth.clearReturn();
     booted = true;

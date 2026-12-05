@@ -40,8 +40,8 @@ async function test(name, task) {
   catch (error) { failed++; console.error('❌ AUTH ' + name + '\n' + error.stack); }
   finally { closeAllApps(); }
 }
-await test('1. As 15 páginas rejeitam acesso direto sem sessão e preservam o destino', async () => {
-  const pages = ['index.html','onboarding/index.html','treino/index.html','treino/calistenia.html','treino/musculacao.html','treino/biblioteca.html','treino/grupo.html','treino/rotina.html','treino/executar.html','progresso/index.html','explorar/index.html','explorar/atlas.html','exercicio/index.html','configuracoes/index.html','admin/exercicios.html'];
+await test('1. As 16 páginas rejeitam acesso direto sem sessão e preservam o destino', async () => {
+  const pages = ['index.html','onboarding/index.html','treino/index.html','treino/calistenia.html','treino/musculacao.html','treino/biblioteca.html','treino/grupo.html','treino/rotina.html','treino/executar.html','alimentacao/index.html','progresso/index.html','explorar/index.html','explorar/atlas.html','exercicio/index.html','configuracoes/index.html','admin/exercicios.html'];
   for (const page of pages) {
     const app = await open(new AuthFixture(), { page, local: {} });
     await login(app);
@@ -547,12 +547,14 @@ await test('44. error_code/error_description no callback são limpos, marcam .is
   assert.equal(app.text('#account-email'), 'Conta Google conectada');
   app.close();
 });
-await test('45. safeReturn limpa error_code/expires e transição error→guest no login restaura instrução neutra', async () => {
+await test('45. safeReturn limpa error_code/expires, aceita alimentacao e transição error→guest no login restaura instrução neutra', async () => {
   const fixture = new AuthFixture();
   fixture.userErrors.set(fixture.defaultSession.access_token, { status: 503, code: 'temporarily_unavailable' });
   const app = await open(fixture, { page: 'login.html' });
   await sleepUntil(() => app.F.auth.state === 'error' && app.$('#login-status').classList.contains('is-error'), 'erro transitório no login não apareceu');
   assert.equal(app.F.auth.safeReturn(BASE + 'treino/?ok=1&error_code=x&expires_in=10#error_code=y'), 'treino/index.html?ok=1');
+  assert.equal(app.F.auth.safeReturn(BASE + 'alimentacao/index.html?aba=rotina'), 'alimentacao/index.html?aba=rotina');
+  assert.equal(app.F.auth.safeReturn(BASE + 'alimentacao/?aba=rotina'), 'alimentacao/index.html?aba=rotina');
   assert.equal(app.F.auth.safeReturn(BASE + 'index.html?x=2#access_token=abc'), 'index.html?x=2');
   app.w.localStorage.removeItem(AUTH_STORAGE_KEY);
   await app.F.auth.revalidate();
@@ -560,6 +562,155 @@ await test('45. safeReturn limpa error_code/expires e transição error→guest 
   assert.equal(app.$('#login-status').classList.contains('is-error'), false);
   assert.equal(app.text('#login-status'), 'Entre com sua conta Google para continuar.');
   app.close();
+});
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+await test('46. Troca de conta na mesma aba (onAuthStateChange) trava imediatamente sem expor dados da conta anterior', async () => {
+  const fixture = new AuthFixture();
+  const local = fixture.seed(USERS.A, { [P]: { ...PROFILE, nomeExibicao: 'Conta A' } });
+  const app = await open(fixture, { page: 'index.html', local });
+  await ready(app);
+  assert.equal(app.d.documentElement.dataset.forjaAuth, 'ready');
+  assert.ok(app.w.localStorage.getItem('forja-auth-ready-v1'));
+
+  const navigations = [];
+  app.F.navigate = target => { navigations.push(target); };
+  const b = fixture.issue(USERS.B);
+  const entered = deferred(), release = deferred();
+  const origHandle = fixture.handle.bind(fixture);
+  fixture.handle = async (input, options) => {
+    const authHeader = new Headers(options?.headers).get('authorization');
+    const stored = JSON.parse(app.w.localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+    if (String(input).endsWith('/auth/v1/user') && authHeader === 'Bearer ' + b.access_token && stored?.access_token === b.access_token) {
+      entered.resolve();
+      await release.promise;
+    }
+    return origHandle(input, options);
+  };
+
+  try {
+    const switching = app.F.auth.client.auth.setSession({ access_token: b.access_token, refresh_token: b.refresh_token });
+    await entered.promise;
+    // Mesmo antes de getUser(B) concluir, a interface de A já deve estar
+    // imediatamente bloqueada e sem permissão de escrita nem marcador pronto.
+    assert.equal(app.d.documentElement.dataset.forjaAuth, 'locked');
+    assert.equal(app.F.auth.canWrite(), false);
+    assert.equal(app.F.auth.isVerified(), false);
+    assert.equal(app.w.localStorage.getItem('forja-auth-ready-v1'), null);
+
+    release.resolve();
+    const res = await switching;
+    assert.equal(res.error, null);
+    await sleepUntil(() => app.F.auth.isVerified(USERS.B), 'B não concluiu verificação');
+    assert.equal(app.d.documentElement.dataset.forjaAuth, 'locked', 'UI antiga de A nunca pode reabrir para B');
+    assert.equal(navigations.some(target => new URL(target, BASE).pathname.endsWith('/index.html')), true);
+  } finally {
+    release.resolve();
+    app.close();
+  }
+});
+await test('47. Rotação/refresh na mesma aba da mesma conta (onAuthStateChange) preserva revalidação silenciosa', async () => {
+  const fixture = new AuthFixture();
+  const app = await open(fixture, { page: 'index.html', local: fixture.seed(USERS.A, { [P]: { ...PROFILE, nomeExibicao: 'Conta A' } }) });
+  await ready(app);
+  const history = [];
+  const observer = new app.w.MutationObserver(() => {
+    const value = app.d.documentElement.dataset.forjaAuth;
+    if (value) history.push(value);
+  });
+  observer.observe(app.d.documentElement, { attributes: true, attributeFilter: ['data-forja-auth'] });
+
+  const entered = deferred(), release = deferred(), entered2 = deferred(), release2 = deferred();
+  const origHandle = fixture.handle.bind(fixture);
+  fixture.handle = async (input, options) => {
+    const authHeader = new Headers(options?.headers).get('authorization');
+    const stored = JSON.parse(app.w.localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+    if (String(input).endsWith('/auth/v1/user') && stored &&
+        stored.access_token !== fixture.defaultSession.access_token &&
+        authHeader === 'Bearer ' + stored.access_token) {
+      entered.resolve();
+      await release.promise;
+    }
+    return origHandle(input, options);
+  };
+
+  try {
+    // 1. TOKEN_REFRESHED via refreshSession() na mesma aba
+    const refreshing = app.F.auth.client.auth.refreshSession();
+    await entered.promise;
+    assert.equal(app.d.documentElement.dataset.forjaAuth, 'ready');
+    assert.ok(app.w.localStorage.getItem('forja-auth-ready-v1'));
+    release.resolve();
+    const refreshResult = await refreshing;
+    assert.equal(refreshResult.error, null);
+    await sleepUntil(() => app.F.auth.isVerified(USERS.A) && app.F.auth.canWrite(), 'refresh da mesma conta não revalidou');
+    assert.equal(history.includes('locked'), false, 'refresh na mesma aba gerou flash locked: ' + JSON.stringify(history));
+
+    // 2. SIGNED_IN via setSession() com novo login da MESMA conta (USERS.A)
+    const a2 = fixture.issue(USERS.A);
+    fixture.handle = async (input, options) => {
+      const authHeader = new Headers(options?.headers).get('authorization');
+      const stored = JSON.parse(app.w.localStorage.getItem(AUTH_STORAGE_KEY) || 'null');
+      if (String(input).endsWith('/auth/v1/user') && authHeader === 'Bearer ' + a2.access_token && stored?.access_token === a2.access_token) {
+        entered2.resolve();
+        await release2.promise;
+      }
+      return origHandle(input, options);
+    };
+    const settingSame = app.F.auth.client.auth.setSession({ access_token: a2.access_token, refresh_token: a2.refresh_token });
+    await entered2.promise;
+    assert.equal(app.d.documentElement.dataset.forjaAuth, 'ready');
+    assert.ok(app.w.localStorage.getItem('forja-auth-ready-v1'));
+    release2.resolve();
+    await settingSame;
+    await sleepUntil(() => app.F.auth.isVerified(USERS.A) && app.F.auth.canWrite(), 'setSession da mesma conta não revalidou');
+    assert.equal(history.includes('locked'), false, 'setSession da mesma conta gerou flash locked: ' + JSON.stringify(history));
+    assert.equal(app.F.state.profile.nomeExibicao, 'Conta A');
+  } finally {
+    observer.disconnect();
+    release.resolve();
+    release2.resolve();
+    app.close();
+  }
+});
+await test('48. Boot sem perfil redireciona ao onboarding antes de liberar (unlock) a Home', async () => {
+  const fixture = new AuthFixture();
+  const app = new App({ fixture, locks: true });
+  let beforeRedirect = null;
+  const origGo = app.go.bind(app);
+  app.go = href => {
+    beforeRedirect = {
+      href,
+      page: app.d.body.dataset.page,
+      auth: app.d.documentElement.dataset.forjaAuth,
+      history: [...app.forjaAuthHistory],
+      readyMarker: app.w.localStorage.getItem('forja-auth-ready-v1'),
+      canWrite: app.F.auth.canWrite()
+    };
+    return origGo(href);
+  };
+  await app.load(BASE + 'index.html', { local: fixture.seed(USERS.A, {}), session: {} });
+  await sleepUntil(() => app.d.body.dataset.page === 'onboarding' && app.d.documentElement.dataset.forjaAuth === 'ready', 'não chegou ao onboarding');
+  assert.ok(beforeRedirect, 'redirecionamento para onboarding não aconteceu');
+  assert.equal(beforeRedirect.page, 'inicio');
+  assert.equal(beforeRedirect.auth, 'locked', 'Home foi liberada antes do onboarding');
+  assert.equal(beforeRedirect.history.includes('ready'), false, 'Home entrou em ready antes de redirecionar');
+  assert.equal(beforeRedirect.history.includes('warm'), false, 'Home entrou em warm antes de redirecionar');
+  assert.equal(beforeRedirect.readyMarker, null, 'marcador ready gravado antes do onboarding');
+  assert.equal(beforeRedirect.canWrite, false);
+  assert.ok(beforeRedirect.href.endsWith('onboarding/index.html'));
+  app.close();
+
+  // Com perfil configurado, entra na Home normalmente.
+  const configured = await open(fixture, { page: 'index.html', local: fixture.seed(USERS.A, { [P]: PROFILE }) });
+  await ready(configured);
+  assert.equal(configured.d.body.dataset.page, 'inicio');
+  assert.equal(configured.d.documentElement.dataset.forjaAuth, 'ready');
+  assert.equal(configured.F.auth.canWrite(), true);
+  configured.close();
 });
 console.log(`\nAUTH — ${passed}/${passed + failed} testes aprovados (SDK real / HTTP simulado; zero SQL).`);
 if (failed) process.exitCode = 1;

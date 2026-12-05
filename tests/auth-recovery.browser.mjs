@@ -183,12 +183,23 @@ try {
     assert.equal(await page.evaluate(id => Forja.auth.isVerified(id), USERS.A), true);
     assert.equal(await page.evaluate(() => authBodyProbe.signals[0].aborted), false); assert.equal(request.finishAttempts, 1);
   });
-  await test('12. HTTP: cabeçalhos não liberam a UI antes de terminar o corpo atrasado dentro do prazo', async ({ page, fixture }) => {
+  await test('12. HTTP: cabeçalhos chegam primeiro; corpo atrasado conclui a revalidação silenciosa sem bloqueio', async ({ page, fixture }) => {
     await installBrowserAuth(page, fixture, server.origin); await go(page); await waitReady(page); await installBodyInBrowser(page);
-    const entered = transport.queue('delayed', fixture.user(USERS.A), 300);
-    await page.evaluate(() => { window.pendingBodyValidation = Forja.auth.revalidate(); }); const request = await entered;
-    assert.equal(request.finishAttempts, 0); assert.equal(await page.evaluate(() => document.documentElement.dataset.forjaAuth), 'locked');
+    const entered = transport.queue('delayed', fixture.user(USERS.A), 400);
+    await page.evaluate(() => {
+      window.pendingBodyDone = false;
+      window.pendingBodyValidation = Forja.auth.revalidate().finally(() => { window.pendingBodyDone = true; });
+    });
+    const request = await entered;
+    // Sessão já verificada: a revalidação é silenciosa (UI permanece ready),
+    // mas cabeçalhos isolados não concluem a validação antes do corpo chegar.
+    assert.equal(request.finishAttempts, 0);
+    assert.deepEqual(await page.evaluate(() => ({
+      auth: document.documentElement.dataset.forjaAuth,
+      done: window.pendingBodyDone
+    })), { auth: 'ready', done: false });
     await page.evaluate(() => pendingBodyValidation); await waitReady(page);
+    assert.equal(await page.evaluate(() => Forja.auth.isVerified()), true);
     assert.equal(await page.evaluate(() => authBodyProbe.signals[0].aborted), false);
   });
   await test('13. HTTP: corpo >12 s é cancelado e sua conclusão tardia não interfere com B validada depois', async ({ page, fixture }) => {

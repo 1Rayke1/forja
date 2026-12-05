@@ -30,8 +30,8 @@
   const routes = new Set([
     "index.html", "onboarding/index.html", "treino/index.html", "treino/calistenia.html",
     "treino/musculacao.html", "treino/biblioteca.html", "treino/grupo.html", "treino/rotina.html",
-    "treino/executar.html", "progresso/index.html", "explorar/index.html", "explorar/atlas.html",
-    "exercicio/index.html", "configuracoes/index.html", "admin/exercicios.html"
+    "treino/executar.html", "alimentacao/index.html", "progresso/index.html", "explorar/index.html",
+    "explorar/atlas.html", "exercicio/index.html", "configuracoes/index.html", "admin/exercicios.html"
   ]);
   let client = null, verifier = null, storageKey = "", session = null, user = null, verifiedToken = "";
   let state = "idle", revision = 0, work = null, initWork = null, disabled = false;
@@ -265,6 +265,14 @@
   function clearReadyMarker() {
     try { global.localStorage.removeItem(READY); } catch (_) { /* opcional */ }
   }
+  function readyMarkerUserId() {
+    try {
+      if (doc.documentElement.dataset.forjaAuth !== "warm") return null;
+      const raw = global.localStorage.getItem(READY);
+      const marker = raw ? JSON.parse(raw) : null;
+      return marker && UUID.test(marker.uid) ? marker.uid : null;
+    } catch (_) { return null; }
+  }
   function logoutApplies(raw = global.localStorage.getItem(LOGOUT)) {
     if (!raw) return false;
     try {
@@ -459,9 +467,14 @@
         if (storedToken()) { invalidate(); emit("validating"); scheduleValidation(); return; }
         invalidate(); session = null; emit("guest"); goLogin();
       } else if (next && next.access_token === storedToken() && next.access_token !== verifiedToken) {
-        // Rotação da MESMA sessão: a interface autenticada já exibida
+        // Rotação da MESMA conta: a interface autenticada já exibida
         // permanece enquanto a revalidação conclui (sem flash bloqueante).
-        invalidate(true); emit("validating"); scheduleValidation();
+        // Troca de conta na mesma aba bloqueia imediatamente (fail closed)
+        // para não expor dados da conta anterior durante a transição.
+        const nextUid = loginIdentity(next).userId;
+        const currentUid = dataUid || loginIdentity(session).userId || readyMarkerUserId();
+        const sameAccount = Boolean(currentUid && nextUid && nextUid === currentUid && (!dataUid || nextUid === dataUid));
+        invalidate(sameAccount); emit("validating"); scheduleValidation();
       }
     });
     return client;
@@ -520,7 +533,7 @@
         // redundante. Não deixar esse timer apagar um erro de vínculo local.
         global.clearTimeout(validationTimer);
         silentRetryMs = 1000;
-        emit("authenticated"); markReady(actual.id); armExpiry();
+        emit("authenticated"); armExpiry();
         if (oldDataUid) {
           if (oldDataUid === actual.id && (!F.authData || F.authData.isBound(actual.id))) {
             if (needsDataRefresh && F.authData && typeof F.syncStateFromStorage === "function") {
@@ -825,8 +838,9 @@
       // rotação/refresh da mesma conta pode renovar o token sem trocar a
       // conta. A segurança real continua a cargo de getUser em verify().
       const incoming = storedSession();
-      const sameAccount = Boolean(session) && loginIdentity(incoming).userId &&
-        loginIdentity(incoming).userId === loginIdentity(session).userId;
+      const incomingUid = loginIdentity(incoming).userId;
+      const currentUid = dataUid || loginIdentity(session).userId || readyMarkerUserId();
+      const sameAccount = Boolean(currentUid && incomingUid && incomingUid === currentUid && (!dataUid || incomingUid === dataUid));
       invalidate(sameAccount); emit("validating"); scheduleValidation();
     }
   }
