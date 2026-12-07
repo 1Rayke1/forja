@@ -30,14 +30,16 @@ que a pessoa tem no navegador.
 | --- | --- |
 | `assets/js/forja-core.js` | `F.SYNC_PROTOCOL`, `F.SYNC_PROTOCOL_HEADER`, `F.SYNC_PROTOCOL_CODE`, `F.SYNC_PROTOCOL_MARKER`, `F.SYNC_PROTOCOL_MESSAGE`, `F.syncProtocolIncompatible()`, `F.syncProtocolError()` |
 | `assets/js/forja-auth.js` | `dataClient()` acrescenta o cabeçalho somente às escritas |
-| `assets/js/forja-cloud.js` | Estado `protocol`: rótulo, aviso persistente com **Recarregar agora** e link para exportar backup, e um toast; sem nova tentativa automática |
+| `assets/js/forja-cloud.js` | Estado `protocol`: rótulo, aviso persistente com **Recarregar agora** e link para exportar backup, e um toast; estado travado até recarregar |
 | `assets/js/forja-auth-data.js` | Cópia inicial recusada por protocolo: mensagem específica; o journal continua `pending` |
 | 15 páginas HTML + `assets/css/app.css` | Aviso persistente no rodapé, ao lado do estado da sincronização |
 
 Quando o servidor recusa o protocolo:
 
-- a sincronização para, sem reagendar (repetir não resolve; só outra versão do
-  aplicativo resolve);
+- a sincronização para e o estado fica **travado** até recarregar: o debounce
+  local, novas edições, o botão de repetir, o evento de rede e as chamadas
+  diretas a `flush()` não enviam mais nada (repetir não resolve; só outra
+  versão do aplicativo resolve). O aviso continua visível;
 - dados locais, fila (intenções por aba e diferença para a base), journal da
   cópia inicial, cache base, marcador de envio em andamento e arquivo de
   versões em conflito ficam como estão;
@@ -64,7 +66,14 @@ Com enforcement ativo:
 - escritas pela Data API sem o cabeçalho são recusadas nas oito tabelas;
 - leituras não mudam;
 - sessões sem `request.headers` (SQL Editor, `psql`) não passam pelo gate;
-- Table Editor do Studio e scripts pela Data API precisam enviar o cabeçalho.
+- Table Editor do Studio e scripts pela Data API precisam enviar o cabeçalho;
+- o `WARNING` do modo observação registra tabela, operação, versão recebida e
+  versões aceitas — **não** registra identificador de conta;
+- o `EXECUTE` nas duas funções de configuração é concedido a `authenticated` e
+  `service_role` (detalhes e limites em `supabase/protocolo-sincronizacao/README.md`);
+- uma escrita que a RLS negaria chega ao trigger antes da política e recebe
+  `FJ001` em vez do erro de política. Isso não amplia acesso: a linha não é
+  gravada de nenhum jeito.
 
 ## Rollout em etapas
 
@@ -83,13 +92,23 @@ cliente novo deixa de gravar mesmo sem nenhum trigger instalado.
 
 | Comando | Ambiente | Cobre |
 | --- | --- | --- |
-| `npm run test:cloud:protocol` | jsdom, SDK real, HTTP simulado | Cliente compatível nas sete tabelas + `user_data_imports`; recusa com instrução e sem retentativa; preservação de dados, fila, journal, cache e exportação; cliente antigo (código da base) e aba antiga com armazenamento e Web Locks compartilhados; cópia inicial; modo observação; gate decide só pelo cabeçalho |
-| `npm run test:cloud:protocol:e2e` | Chromium real, HTTP simulado | Cabeçalho nas escritas com preflight CORS; aviso visível na recusa; dados preservados; retomada após recarregar |
-| `npm run test:cloud:protocol:sql` | PostgreSQL isolado | Os três arquivos SQL em banco descartável: observação, enforcement, marcador `FJ001`, independência de `data.format`, bypass sem PostgREST, papel não dono, rollback |
+| `npm run test:cloud:protocol` | jsdom, SDK real, HTTP simulado | Cliente compatível nas sete tabelas + `user_data_imports`; recusa com instrução, estado travado até recarregar e link **Recarregar agora**; preservação de dados, fila, journal, cache e exportação; cliente antigo (código da base) e aba antiga com armazenamento e Web Locks compartilhados; cópia inicial; modo observação; gate decide só pelo cabeçalho; erro `null`/`undefined` |
+| `npm run test:cloud:protocol:e2e` | Chromium real, HTTP simulado | Cabeçalho nas escritas com preflight CORS; aviso visível na recusa e estado travado; dados preservados; retomada pelo link **Recarregar agora** |
+| `npm run test:cloud:protocol:sql` | PostgreSQL isolado | Os três arquivos SQL em banco descartável: privilégios mínimos, observação sem identificador de conta, enforcement, marcador `FJ001`, independência de `data.format`, bypass sem PostgREST, papéis não donos, rollback e regressão de objetos preexistentes |
 
 `test:cloud:protocol` também roda em `npm run test:cloud` e, portanto, em
-`npm test`. O teste de SQL marca **PENDENTE** e sai com 0 quando não há
-PostgreSQL isolado (`FORJA_TEST_PG_BIN` ou `FORJA_TEST_PG_URI`).
+`npm test`.
+
+O teste de SQL tem três modos (saídas: `0` aprovado, `1` falhou, `2` não
+executado):
+
+- com `FORJA_TEST_PG_BIN`, cria um cluster descartável e valida tudo;
+- com `FORJA_TEST_PG_URI` **e** `FORJA_TEST_PG_URI_ALLOW=1`, usa o banco
+  informado, remove só o que criou e aborta sem apagar nada se o protocolo já
+  existir ali; sem o opt-in, recusa o banco (saída 2);
+- sem PostgreSQL, imprime `PENDENTE (não é aprovação)` e sai com 0 — mas com
+  `FORJA_TEST_PG_STRICT=1` ou `CI` definido isso é falha (saída 2).
+  `npm run test:cloud:protocol:sql:strict` liga o modo estrito.
 
 A fixture `tests/fixtures/legacy-client/` guarda cópias byte a byte dos quatro
 arquivos do cliente anterior (base `0ac4521`), para que "cliente antigo" e "aba
@@ -104,10 +123,16 @@ antiga" sejam testados com o código antigo de verdade.
    alguma não existir, a transação desfaz. Conferir com a consulta do runbook.
 3. **Status HTTP devolvido pelo PostgREST para `FJ001`.** O cliente não depende
    dele; a fixture usa 400.
-4. **`request.headers` e `request.jwt.claims` no ambiente hospedado.** O bypass
-   administrativo e o log dependem de o PostgREST publicar esses GUCs.
-5. **Table Editor do Studio** com enforcement ativo.
-6. **Homologação** com duas contas descartáveis em origem já autorizada, sem
+4. **`request.headers` no ambiente hospedado.** O bypass administrativo e o
+   gate dependem de o PostgREST publicar esse GUC. O SQL não lê
+   `request.jwt.claims`.
+5. **Privilégios de `EXECUTE` no projeto hospedado.** O teste isolado comprova
+   que `EXECUTE` nas duas funções de configuração é necessário e que o script
+   concede só isso a `authenticated` e `service_role`. Falta confirmar, no
+   projeto, se `PUBLIC` mantém `EXECUTE` por padrão e se algum outro papel
+   grava nas oito tabelas — só então faz sentido revogar de `PUBLIC`.
+6. **Table Editor do Studio** com enforcement ativo.
+7. **Homologação** com duas contas descartáveis em origem já autorizada, sem
    alterar dados de terceiros.
 
 ## Limites

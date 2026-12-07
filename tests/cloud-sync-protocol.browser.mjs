@@ -85,26 +85,48 @@ try {
   if (state.toast !== null) assert.match(state.toast, /Recarregue a página/);
   assert.deepEqual(f.protocol.rejected.map((entry) => entry.received), ['1']);
 
-  // Recarregar (novo código) e sincronizar de novo: nada foi perdido.
+  // O estado fica travado: novas edições não geram nova tentativa.
+  const rejected = f.protocol.rejected.length;
+  await page.evaluate(() => {
+    if (!Forja.store.write(Forja.KEYS.preferences, { sound: true }).ok) throw Error('write failed');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(f.protocol.rejected.length, rejected, 'nenhuma nova tentativa depois da recusa');
+  assert.equal(await page.evaluate(() => Forja.cloud.status), 'protocol');
+  assert.equal(await page.evaluate(() => document.querySelector('[data-sync-protocol]').hidden), false);
+
+  // "Recarregar agora" pela própria interface: recarrega (novo código) e
+  // sincroniza de novo, sem perder nada.
   f.protocol.supported = ['1'];
-  await page.reload();
+  await page.evaluate(() => {
+    window.__forjaAntesDoRecarregamento = true;
+  });
+  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('[data-sync-protocol-reload]')]);
   await waitReady(page);
+  assert.equal(
+    await page.evaluate(() => window.__forjaAntesDoRecarregamento === undefined),
+    true,
+    'a página foi recarregada pelo link',
+  );
   await page.waitForFunction(() => Forja.cloud.status === 'synced');
   const after = await page.evaluate(() => ({
     noticeHidden: document.querySelector('[data-sync-protocol]').hidden,
     goals: Forja.store.read(Forja.KEYS.goals).value,
+    preferences: Forja.store.read(Forja.KEYS.preferences).value,
     profile: Forja.store.read(Forja.KEYS.profile).value.nomeExibicao || null,
     routines: Forja.store.read(Forja.KEYS.routines).value.weights.map((r) => r.id),
     history: Forja.store.read(Forja.KEYS.history).value.map((r) => r.id),
   }));
   assert.equal(after.noticeHidden, true);
   assert.deepEqual(after.goals, { weeklySessions: 5 });
+  assert.deepEqual(after.preferences, { sound: true });
   assert.deepEqual(after.routines, ['rotina-P']);
   assert.deepEqual(after.history, ['registro-P']);
   const goals = [...f.rows].find(([key]) => JSON.parse(key)[0] === 'goals');
   assert.deepEqual(goals[1].data.payload, { weeklySessions: 5 });
   console.log(
-    'Chromium: cabeçalho do protocolo nas escritas com preflight CORS, recusa com instrução visível, dados preservados e retomada após recarregar OK.',
+    'Chromium: cabeçalho do protocolo nas escritas com preflight CORS, recusa com instrução visível e estado travado, ' +
+      'dados preservados e retomada pelo link "Recarregar agora" OK.',
   );
 } finally {
   await browser.close();

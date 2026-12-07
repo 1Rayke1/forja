@@ -26,6 +26,7 @@ const EXTRA = Object.freeze({
   E: '55555555-5555-4555-8555-555555555555',
   G: '66666666-6666-4666-8666-666666666666',
   H: '77777777-7777-4777-8777-777777777777',
+  I: '88888888-8888-4888-8888-888888888888',
 });
 const device = async (local = {}, opts = {}) => {
   const app = await boot(local, PAGE, { fixture: f, noProfile: true, ...opts });
@@ -108,14 +109,13 @@ try {
   assert.equal(compatible.$('[data-sync-retry]').hidden, true);
   closeAllApps();
 
-  /* 3. Recusa de protocolo: instrução clara, sem nova tentativa automática,
+  /* 3. Recusa de protocolo: instrução clara, estado travado até recarregar,
         e preservação de dados locais, fila, journal, cache e exportação. */
   const refused = await device({}, { uid: USERS.B });
   refused.set(K.profile, { ...PROFILE, nomeExibicao: 'Recusado' });
   refused.set(K.goals, { weeklySessions: 2 });
   f.protocol.supported = ['2'];
   assert.equal(await refused.F.cloud.flush(), false);
-  await wait(500); // o debounce local também tenta uma vez
   assert.equal(refused.F.cloud.status, 'protocol');
   assert.match(refused.$('[data-sync-status]').textContent, /incompatível/);
   assert.match(refused.$('[data-sync-status]').textContent, /Recarregue a página/);
@@ -126,14 +126,21 @@ try {
   assert.ok(notice.querySelector('[data-sync-protocol-reload]'));
   assert.ok(notice.querySelector('a[href*="configuracoes/index.html#privacidade"]'));
   assert.equal(refused.$('[data-sync-retry]').hidden, true, 'repetir não resolve protocolo');
-  // Duas tentativas (a explícita e a do debounce), cada uma recusada na primeira linha.
+  // Uma única tentativa: a explícita, recusada na primeira linha. O estado fica
+  // travado: o debounce local, as edições seguintes e as chamadas diretas a
+  // flush() não enviam de novo — não importa quando o debounce dispararia.
+  const afterRefusal = f.requests.length;
+  refused.set(K.preferences, { sound: false });
+  assert.equal(await refused.F.cloud.flush(), false);
+  assert.equal(await refused.F.cloud.flush(), false);
+  await wait(500); // maior que o debounce local (200 ms)
   assert.deepEqual(
     f.protocol.rejected.map((entry) => [entry.table, entry.received]),
-    [
-      ['profiles', '1'],
-      ['profiles', '1'],
-    ],
+    [['profiles', '1']],
   );
+  assert.equal(f.requests.slice(afterRefusal).filter(isWrite).length, 0, 'nenhuma escrita depois da recusa');
+  assert.equal(refused.F.cloud.status, 'protocol');
+  assert.equal(notice.hidden, false, 'o aviso continua visível depois de novas edições');
   const settled = snapshotStorage(refused.w.localStorage);
   const attempts = f.requests.length;
   await wait(1500); // maior que o recuo inicial de um erro comum (1000 ms)
@@ -150,20 +157,39 @@ try {
   assert.equal(journalOf(refused, USERS.B).phase, 'confirmed');
   assert.deepEqual(refused.data(K.profile), { ...PROFILE, nomeExibicao: 'Recusado' });
   assert.deepEqual(refused.data(K.goals), { weeklySessions: 2 });
+  assert.deepEqual(refused.data(K.preferences), { sound: false });
   assert.equal(rowsOf('profiles', USERS.B).length, 0);
   assert.equal(rowsOf('goals', USERS.B).length, 0);
   // A exportação continua disponível com a sincronização bloqueada.
   assert.equal(refused.F.exportBackup(), true);
   assert.equal(refused.downloads.length, 1);
   assert.match(refused.downloads[0].download, /^forja-backup-.*\.json$/);
-  // O marcador também é reconhecido quando o servidor o devolve só na mensagem.
+  // O link "Recarregar agora" é o caminho de recuperação: o clique passa pelo
+  // handler da interface, que cancela a navegação padrão e pede o recarregamento.
   f.protocol.code = 'P0001';
-  refused.set(K.preferences, { sound: false });
-  assert.equal(await refused.F.cloud.flush(), false);
-  assert.equal(refused.F.cloud.status, 'protocol');
-  f.protocol.code = 'FJ001';
+  const page = refused.w;
+  const errors = refused.errors.length;
+  const click = new page.MouseEvent('click', { bubbles: true, cancelable: true });
+  refused.$('[data-sync-protocol-reload]').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'o handler da interface tratou o clique');
+  assert.ok(
+    refused.errors.slice(errors).some((message) => /jsdomError: Not implemented: navigation/.test(message)),
+    'o handler pediu location.reload()',
+  );
+  // Recarregar é o que destrava (jsdom não recarrega sozinho; o e2e faz isso
+  // pelo link no Chromium). A nova página tenta de novo, e o marcador é
+  // reconhecido quando o servidor o devolve só na mensagem.
+  await refused.reload();
+  await refused.F.ready;
+  await waitFor(() => refused.F.cloud.status === 'protocol', 'a nova página reconhece o marcador na mensagem');
+  assert.equal(f.protocol.rejected.length, 2);
+  assert.equal(refused.$('[data-sync-protocol]').hidden, false);
+  assert.deepEqual(refused.data(K.goals), { weeklySessions: 2 });
   // Quando o servidor volta a aceitar o protocolo, a fila retoma sem perdas.
+  f.protocol.code = 'FJ001';
   f.protocol.supported = ['1'];
+  await refused.reload();
+  await refused.F.ready;
   await flush(refused);
   assert.equal(refused.F.cloud.status, 'synced');
   assert.equal(refused.$('[data-sync-protocol]').hidden, true);
@@ -313,9 +339,30 @@ try {
   );
   closeAllApps();
 
+  /* 9. Erro sem objeto: null e undefined não podem derrubar a promise de
+        flush() nem a recuperação. */
+  const broken = await device({}, { uid: EXTRA.I });
+  const locks = broken.w.navigator.locks;
+  const realRequest = locks.request;
+  for (const value of [null, undefined]) {
+    locks.request = () => Promise.reject(value);
+    assert.equal(await broken.F.cloud.flush(), false, 'flush() resolve com ' + String(value));
+    assert.equal(broken.F.cloud.status, 'error');
+    assert.equal(broken.$('[data-sync-retry]').hidden, false);
+    assert.equal(broken.$('[data-sync-protocol]').hidden, true);
+  }
+  locks.request = realRequest;
+  await flush(broken);
+  assert.equal(broken.F.cloud.status, 'synced');
+  locks.request = () => Promise.reject(undefined);
+  await assert.rejects(broken.F.cloud.recover(EXTRA.I, {}), /Não foi possível recuperar os dados da conta/);
+  assert.equal(broken.F.cloud.status, 'error');
+  locks.request = realRequest;
+  closeAllApps();
+
   console.log(
-    'Protocolo de sincronização: cliente compatível, recusa com instrução e sem retentativa, cliente antigo, aba antiga, ' +
-      'cópia inicial, preservação dos dados e modo observação OK (HTTP simulado).',
+    'Protocolo de sincronização: cliente compatível, recusa com instrução e estado travado até recarregar, cliente antigo, ' +
+      'aba antiga, cópia inicial, preservação dos dados, modo observação e erro sem objeto OK (HTTP simulado).',
   );
 } finally {
   closeAllApps();

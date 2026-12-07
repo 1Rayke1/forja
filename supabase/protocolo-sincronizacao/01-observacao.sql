@@ -7,7 +7,9 @@
 --   1. Cria duas funções de configuração: versões aceitas e modo do gate.
 --   2. Cria a função de trigger e um trigger BEFORE INSERT OR UPDATE OR DELETE
 --      FOR EACH ROW em cada uma das oito tabelas que o aplicativo escreve.
---   3. No modo 'observe', NÃO bloqueia nada: apenas registra um WARNING no log
+--   3. Concede EXECUTE nas duas funções de configuração aos papéis que gravam
+--      pela Data API (authenticated e service_role, se existirem).
+--   4. No modo 'observe', NÃO bloqueia nada: apenas registra um WARNING no log
 --      do PostgreSQL quando uma escrita chega sem um protocolo aceito.
 --
 -- O que NÃO faz: não altera RLS, políticas, colunas, dados, funções existentes,
@@ -59,7 +61,6 @@ AS $guard$
 DECLARE
   raw_headers text;
   received text;
-  actor text;
 BEGIN
   -- A Data API (PostgREST) publica os cabeçalhos da requisição em
   -- request.headers, com nomes em minúsculas. Uma sessão sem esse GUC não veio
@@ -83,17 +84,11 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  -- Identidade da requisição, só para o log. Nunca decide a autorização.
-  BEGIN
-    actor := (current_setting('request.jwt.claims', true))::json ->> 'sub';
-  EXCEPTION WHEN others THEN
-    actor := NULL;
-  END;
-
+  -- Sem identificador de conta: o log registra só tabela, operação e versão.
   IF public.forja_sync_protocol_mode() = 'observe' THEN
-    RAISE WARNING 'forja_sync_protocol_incompatible: tabela=% operacao=% recebido=% aceitos=% conta=%',
+    RAISE WARNING 'forja_sync_protocol_incompatible: tabela=% operacao=% recebido=% aceitos=%',
       TG_TABLE_NAME, TG_OP, coalesce(received, '<ausente>'),
-      public.forja_sync_protocol_accepted(), coalesce(actor, '<desconhecida>');
+      public.forja_sync_protocol_accepted();
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
@@ -113,6 +108,28 @@ $guard$;
 
 COMMENT ON FUNCTION public.forja_sync_protocol_guard() IS
   'Trigger BEFORE ROW do protocolo de sincronização. Não é autenticação: decide apenas pelo cabeçalho x-forja-sync-protocol.';
+
+-- Privilégios mínimos. O trigger roda com o papel de quem executa a escrita e
+-- chama as duas funções de configuração: sem EXECUTE, uma escrita legítima
+-- falha com 42501 ("permission denied for function") em vez de passar pelo
+-- gate. Concede-se apenas EXECUTE, e só aos papéis que gravam pela Data API.
+-- O EXECUTE padrão de PUBLIC é mantido: as funções não são SECURITY DEFINER,
+-- não leem tabelas e não alteram permissões. Revogar de PUBLIC só é seguro
+-- depois de confirmar que nenhum outro papel grava nas oito tabelas.
+DO $grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN
+    GRANT EXECUTE ON FUNCTION public.forja_sync_protocol_accepted() TO authenticated;
+    GRANT EXECUTE ON FUNCTION public.forja_sync_protocol_mode() TO authenticated;
+  ELSE
+    RAISE WARNING 'forja_sync_protocol: papel authenticated ausente; EXECUTE não concedido.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role') THEN
+    GRANT EXECUTE ON FUNCTION public.forja_sync_protocol_accepted() TO service_role;
+    GRANT EXECUTE ON FUNCTION public.forja_sync_protocol_mode() TO service_role;
+  END IF;
+END;
+$grants$;
 
 -- Oito tabelas escritas pelo aplicativo. Se alguma não existir, a transação
 -- inteira é desfeita e nada é aplicado.

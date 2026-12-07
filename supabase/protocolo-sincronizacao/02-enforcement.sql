@@ -24,6 +24,8 @@ BEGIN
 END;
 $$;
 
+-- CREATE OR REPLACE preserva dono e privilégios da função: os GRANT EXECUTE de
+-- 01-observacao.sql continuam valendo, não é preciso repeti-los aqui.
 CREATE OR REPLACE FUNCTION public.forja_sync_protocol_mode()
 RETURNS text
 LANGUAGE sql

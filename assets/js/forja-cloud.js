@@ -11,7 +11,9 @@
     timer,
     status = 'pending',
     delay = 1000,
-    work;
+    work,
+    // Recusa de protocolo: nenhuma escrita é tentada de novo até recarregar.
+    protocolBlocked = false;
   const labels = {
     synced: 'Sincronizado',
     syncing: 'Sincronizando…',
@@ -40,6 +42,8 @@
   }
   function changed(uid, key) {
     if (account?.uid !== uid || key === F.KEYS.safety) return;
+    // A edição continua na fila local; só outra versão do aplicativo pode enviar.
+    if (protocolBlocked) return;
     announce('pending');
     schedule(200);
   }
@@ -366,6 +370,8 @@
   function flush() {
     const ctx = account;
     if (!ctx || !F.auth.isVerified(ctx.uid)) return Promise.resolve(false);
+    // Repetir não resolve uma recusa de protocolo; o aviso permanece visível.
+    if (protocolBlocked) return Promise.resolve(false);
     if (work) return work;
     announce('syncing');
     work = locked(ctx, false)
@@ -374,8 +380,10 @@
         if (account === ctx) {
           // Sem nova tentativa automática para protocolo: só outra versão do
           // aplicativo resolve. Fila, base, journal e cache ficam como estão.
-          if (e.protocol) announce('protocol');
-          else {
+          if (e?.protocol) {
+            protocolBlocked = true;
+            announce('protocol');
+          } else {
             announce('error');
             schedule(delay);
             delay = Math.min(60000, delay * 2);
@@ -391,6 +399,8 @@
   async function recover(uid, adapter) {
     const ctx = { ...adapter, uid };
     account = null;
+    // Uma nova recuperação (outra sessão, nova tentativa) recomeça o ciclo.
+    protocolBlocked = false;
     w.clearTimeout(timer);
     announce('syncing');
     try {
@@ -398,10 +408,10 @@
       account = ctx;
       announce(status);
     } catch (e) {
-      announce(e.protocol ? 'protocol' : 'error');
-      if (!F.auth.isVerified(uid) || e.sessionChanged) throw Object.assign(Error(), { sessionChanged: true });
+      announce(e?.protocol ? 'protocol' : 'error');
+      if (!F.auth.isVerified(uid) || e?.sessionChanged) throw Object.assign(Error(), { sessionChanged: true });
       throw Error(
-        e.protocol
+        e?.protocol
           ? F.SYNC_PROTOCOL_MESSAGE
           : 'Não foi possível recuperar os dados da conta. Nada local foi descartado. Confira a conexão e tente novamente.',
       );
