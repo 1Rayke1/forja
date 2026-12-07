@@ -786,6 +786,17 @@
   }
   // The data client cannot switch accounts or refresh. Pin the verified JWT
   // through every SDK await/retry and abort outstanding HTTP on invalidation.
+  const DATA_WRITES = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+  // Escritas declaram o protocolo de sincronização; leituras seguem sem ele.
+  // O cabeçalho é apenas compatibilidade de transporte, nunca autorização.
+  function withSyncProtocol(options) {
+    const source = options && options.headers;
+    const headers = {};
+    if (source && typeof source.forEach === "function") source.forEach((value, name) => { headers[name] = value; });
+    else if (source && typeof source === "object") Object.assign(headers, source);
+    headers[F.SYNC_PROTOCOL_HEADER] = String(F.SYNC_PROTOCOL);
+    return Object.assign({}, options, { headers });
+  }
   function dataClient(uid) {
     const token = verifiedToken, rev = revision, cfg = config();
     const check = () => {
@@ -796,7 +807,11 @@
     check();
     return { check, api: global.supabase.createClient(cfg.url, cfg.key, {
       accessToken: async () => { check(); return token; }, db: { retry: false },
-      global: { fetch: (url, options) => { check(); return boundedFetch(url, options, "data"); } }
+      global: { fetch: (url, options) => {
+        check();
+        const method = String((options && options.method) || "GET").toUpperCase();
+        return boundedFetch(url, DATA_WRITES.has(method) ? withSyncProtocol(options) : options, "data");
+      } }
     }) };
   }
   F.auth = Object.freeze({

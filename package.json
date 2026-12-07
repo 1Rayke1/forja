@@ -27,7 +27,10 @@
     "test:auth:e2e": "node tests/auth.browser.mjs && node tests/auth-recovery.browser.mjs && node tests/auth-concurrency.browser.mjs && npm run test:cloud:e2e",
     "test:auth:concurrency": "node tests/auth-concurrency.test.mjs && node tests/auth-concurrency.browser.mjs",
     "vendor:supabase": "node tools/sincronizar-supabase.mjs",
-    "test:cloud": "node tests/cloud-codec.test.mjs && node tests/cloud.test.mjs",
+    "test:cloud": "node tests/cloud-codec.test.mjs && node tests/cloud.test.mjs && node tests/cloud-sync-protocol.test.mjs",
+    "test:cloud:protocol": "node tests/cloud-sync-protocol.test.mjs",
+    "test:cloud:protocol:sql": "node tests/sync-protocol-sql.test.mjs",
+    "test:cloud:protocol:e2e": "node tests/cloud-sync-protocol.browser.mjs",
     "test:cloud:e2e": "node tests/cloud.browser.mjs",
     "test:cloud:live": "node tests/cloud-live.browser.mjs"
   },

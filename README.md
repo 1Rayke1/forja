@@ -32,6 +32,9 @@ npm run serve           # http://localhost:8080/ — serve apenas .site-publish,
 npm test                # regressão + Auth/config: SDK real, serviços simulados; zero SQL
 npm run test:auth:e2e    # Chromium: login, sessão, contas, legado e recuperação simulados
 npm run test:e2e         # Chromium: regressão multipágina sob /forja/, Auth HTTP simulado
+npm run test:cloud:protocol      # protocolo de sincronização: cliente compatível, antigo, recusa e preservação
+npm run test:cloud:protocol:e2e  # Chromium: cabeçalho nas escritas (preflight CORS) e recusa com instrução
+npm run test:cloud:protocol:sql  # SQL dos triggers em PostgreSQL isolado; sem banco, marca PENDENTE
 ```
 
 Os testes não precisam de credenciais reais e **não homologam Google nem RLS
@@ -147,6 +150,7 @@ Blender/Cycles a partir do personagem 3D masculino — dois do piloto abdominal
 ## Documentação
 
 - `docs/autenticacao-google.md` — Google/PKCE, configuração pública, redirects, isolamento e recuperação sem SQL.
+- `docs/protocolo-sincronizacao.md` — protocolo de sincronização das escritas, rollout em etapas e SQL preparado (não aplicado).
 - `docs/entrega-google-auth.md` — escopo reconstruído da main, arquivos, resultados dos testes e pendências reais.
 - `docs/videos-youtube.md` — vídeos de demonstração, pesquisa via YouTube Data API v3, segurança da chave, exclusão de Shorts e quota.
 - `docs/forja-rotinas-e-backup.md` — formato de dados, migração e backup JSON.

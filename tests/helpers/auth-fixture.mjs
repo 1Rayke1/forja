@@ -15,6 +15,12 @@ export const COPY_KEY = uid => 'forja-auth-copy-v1:' + uid;
 export const canonical = map => JSON.stringify(Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b, 'en'))));
 export const checksum = map => createHash('sha256').update(JSON.stringify(Object.fromEntries(Object.keys(map).sort().map(k => [k, map[k]])))).digest('hex');
 export const CONFIG_SCRIPT = 'window.FORJA_PUBLIC_CONFIG = Object.freeze(' + JSON.stringify({ url: AUTH_URL, anonKey: AUTH_KEY }) + ');';
+/* Protocolo de sincronização simulado: as OITO tabelas que o cliente grava.
+   O gate modela um trigger BEFORE ROW do PostgreSQL/PostgREST: só decide pelo
+   cabeçalho da requisição, nunca pelo conteúdo da linha. Não é autenticação. */
+export const SYNC_PROTOCOL_HEADER = 'x-forja-sync-protocol';
+export const SYNC_TABLES = Object.freeze(['profiles', 'goals', 'activity_history', 'progress_entries', 'routines', 'user_settings', 'user_preferences']);
+export const SYNC_PROTOCOL_TABLES = Object.freeze([...SYNC_TABLES, 'user_data_imports']);
 export const PROFILE = { version: 3, updatedAt: '2026-10-01T00:00:00.000Z', objetivo: 'manterForma', nivel: 'iniciante', equipamento: 'casa', diasPorSemana: 3 };
 const b64 = obj => Buffer.from(typeof obj === 'string' ? obj : JSON.stringify(obj)).toString('base64url');
 const json = (data, status = 200, headers = {}) => new Response(data === null ? '' : JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -44,6 +50,23 @@ export class AuthFixture {
     this.offline = false; this.failRest = false; this.failLogout = false; this.badReadback = false;
     this.oauthMode = 'allow'; this.oauthUser = USERS.A; this.configured = true;
     this.defaultSession = this.issue(USERS.A);
+    // mode: 'off' (servidor sem triggers), 'observe' (registra e aceita) ou
+    // 'enforce' (recusa com o marcador). supported é texto, como no SQL.
+    this.protocol = { mode: 'off', supported: ['1'], code: 'FJ001', message: 'FORJA_SYNC_PROTOCOL_INCOMPATIBLE', rejected: [] };
+  }
+  /* Recusa de uma escrita que não declara um protocolo aceito, ou null. */
+  protocolRefusal(table, method, headers) {
+    if (this.protocol.mode === 'off' || method === 'GET' || method === 'HEAD') return null;
+    const received = headers.get(SYNC_PROTOCOL_HEADER);
+    if (received !== null && this.protocol.supported.includes(received)) return null;
+    this.protocol.rejected.push({ table, method, received });
+    if (this.protocol.mode === 'observe') return null;
+    return json({
+      code: this.protocol.code,
+      message: this.protocol.message,
+      details: JSON.stringify({ table, operation: method, received, accepted: this.protocol.supported }),
+      hint: 'Atualize o aplicativo (recarregue a página) para uma versão que envie ' + SYNC_PROTOCOL_HEADER + ' aceito pelo servidor.'
+    }, 400);
   }
   user(uid, provider = 'google') {
     return { id: uid, aud: 'authenticated', role: 'authenticated', email: (uid === USERS.A ? 'conta-a' : uid === USERS.B ? 'conta-b' : 'conta-c') + '@example.test',
@@ -116,7 +139,7 @@ export class AuthFixture {
       return json(known.user);
     }
     const table = url.pathname.split('/')[3];
-    if (url.pathname.startsWith('/rest/v1/') && ['profiles','goals','activity_history','progress_entries','routines','user_settings','user_preferences'].includes(table)) {
+    if (url.pathname.startsWith('/rest/v1/') && SYNC_TABLES.includes(table)) {
       if (this.failSync) return json({message:'unavailable'},503);
       if (!known || known.user.is_anonymous || known.user.app_metadata.provider !== 'google') return json({message:'denied'},403);
       const uid = known.user.id, pk = r => JSON.stringify([table,r.user_id,r.id]);
@@ -127,9 +150,17 @@ export class AuthFixture {
         if (filter.startsWith('gt.')) rows = rows.filter(r => get(r) > filter.slice(3));
       }
       if (method === 'POST') {
+        // BEFORE ROW dispara antes da política WITH CHECK do INSERT.
+        const refusal = this.protocolRefusal(table, method, headers);
+        if (refusal) return refusal;
         if (body.user_id !== uid) return json({message:'denied'},403);
         if (this.rows.has(pk(body))) return json({code:'23505'},409);
         this.rows.set(pk(body),body); return json([body],201);
+      }
+      // Em UPDATE/DELETE o RLS USING filtra as linhas antes do trigger por linha.
+      if ((method === 'DELETE' || method === 'PATCH') && rows.length) {
+        const refusal = this.protocolRefusal(table, method, headers);
+        if (refusal) return refusal;
       }
       if (method === 'DELETE') rows.forEach(row => this.rows.delete(pk(row)));
       if (method === 'PATCH') rows.forEach(row => Object.assign(row,body));
@@ -143,6 +174,8 @@ export class AuthFixture {
       const uid = known.user.id;
       if (method === 'PATCH' || method === 'PUT') return json({ code: '42501', message: 'UPDATE denied' }, 403);
       if (method === 'POST') {
+        const refusal = this.protocolRefusal(table, method, headers);
+        if (refusal) return refusal;
         const rows = Array.isArray(body) ? body : [body];
         for (const row of rows) {
           if (row.user_id !== uid) return json({ code: '42501', message: 'RLS WITH CHECK' }, 403);
@@ -160,6 +193,10 @@ export class AuthFixture {
       if (cursor?.startsWith('gt.')) rows = [...this.imports.values()].filter(r => r.user_id === uid && r.checksum > cursor.slice(3));
       rows.sort((a,b) => a.checksum.localeCompare(b.checksum));
       if (method === 'DELETE') {
+        if (rows.length) {
+          const refusal = this.protocolRefusal(table, method, headers);
+          if (refusal) return refusal;
+        }
         for (const row of rows) this.imports.delete(row.user_id + ':' + row.checksum);
         return json(rows);
       }
@@ -174,7 +211,7 @@ export function installJsdomAuth(window, fixture, local, session, { locks = true
   Object.defineProperty(window, 'crypto', { value: webcrypto, configurable: true });
   window.TextEncoder = TextEncoder; window.TextDecoder = TextDecoder;
   window.Request = Request; window.Response = Response; window.Headers = Headers; window.AbortController = AbortController;
-  if (locks) Object.defineProperty(window.navigator, 'locks', { value: new TestLocks(), configurable: true });
+  if (locks) Object.defineProperty(window.navigator, 'locks', { value: locks === true ? new TestLocks() : locks, configurable: true });
   window.fetch = async (input, options) => {
     const response = await fixture.handle(input, options);
     return response || new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });

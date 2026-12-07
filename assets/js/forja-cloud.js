@@ -17,13 +17,19 @@
     syncing: 'Sincronizando…',
     pending: 'Alterações pendentes',
     error: 'Não sincronizado. Os dados locais foram preservados.',
+    protocol: 'Não sincronizado: esta versão do aplicativo é incompatível com o servidor. Recarregue a página para atualizar.',
   };
   function announce(next) {
+    const previous = status;
     status = next;
     const label = w.document.querySelector('[data-sync-status]'),
-      retry = w.document.querySelector('[data-sync-retry], [data-sync-reload]');
+      retry = w.document.querySelector('[data-sync-retry], [data-sync-reload]'),
+      protocol = w.document.querySelector('[data-sync-protocol]');
     if (label) label.textContent = labels[next];
+    // Repetir não resolve uma recusa de protocolo: a orientação é recarregar.
     if (retry) retry.hidden = next !== 'error';
+    if (protocol) protocol.hidden = next !== 'protocol';
+    if (next === 'protocol' && previous !== 'protocol') F.showToast?.(F.SYNC_PROTOCOL_MESSAGE, 'error', 9000);
     const conflicts = w.document.querySelector('[data-sync-conflicts]');
     if (conflicts && account && F.auth.isVerified(account.uid))
       conflicts.hidden = !storage.getItem(storageKey(account.uid, 'conflicts'));
@@ -198,6 +204,8 @@
       if (!C.single.has(table)) q = q.eq('id', id);
     }
     const { error, data: result } = await q.select('user_id');
+    // Recusa de protocolo: a escrita não aconteceu. Nada local é descartado.
+    if (F.syncProtocolIncompatible(error)) throw F.syncProtocolError();
     if (error || result?.length !== 1 || result[0].user_id !== uid)
       throw Error('A gravação não foi confirmada.');
   }
@@ -362,11 +370,16 @@
     announce('syncing');
     work = locked(ctx, false)
       .then(() => true)
-      .catch(() => {
+      .catch((e) => {
         if (account === ctx) {
-          announce('error');
-          schedule(delay);
-          delay = Math.min(60000, delay * 2);
+          // Sem nova tentativa automática para protocolo: só outra versão do
+          // aplicativo resolve. Fila, base, journal e cache ficam como estão.
+          if (e.protocol) announce('protocol');
+          else {
+            announce('error');
+            schedule(delay);
+            delay = Math.min(60000, delay * 2);
+          }
         }
         return false;
       })
@@ -385,10 +398,12 @@
       account = ctx;
       announce(status);
     } catch (e) {
-      announce('error');
+      announce(e.protocol ? 'protocol' : 'error');
       if (!F.auth.isVerified(uid) || e.sessionChanged) throw Object.assign(Error(), { sessionChanged: true });
       throw Error(
-        'Não foi possível recuperar os dados da conta. Nada local foi descartado. Confira a conexão e tente novamente.',
+        e.protocol
+          ? F.SYNC_PROTOCOL_MESSAGE
+          : 'Não foi possível recuperar os dados da conta. Nada local foi descartado. Confira a conexão e tente novamente.',
       );
     }
   }
@@ -401,6 +416,10 @@
   });
   w.document.addEventListener('click', (e) => {
     if (e.target.closest?.('[data-sync-retry]')) void flush();
+    if (e.target.closest?.('[data-sync-protocol-reload]')) {
+      e.preventDefault();
+      w.location.reload();
+    }
   });
   w.document.addEventListener('click', (e) => {
     if (

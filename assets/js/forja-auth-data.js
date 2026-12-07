@@ -253,6 +253,8 @@
     // INSERT ON CONFLICT DO NOTHING. UPDATE é negado no banco e nunca é pedido.
     const inserted = await api.from("user_data_imports").upsert(payload, { onConflict: "user_id,checksum", ignoreDuplicates: true });
     check();
+    // Recusa de protocolo: o journal continua pendente e os originais ficam.
+    if (F.syncProtocolIncompatible(inserted.error)) throw F.syncProtocolError();
     if (inserted.error) throw new Error("O Supabase recusou ou não recebeu a cópia inicial. Confira rede/configuração e tente novamente; nada local foi apagado.");
     const readback = await api.from("user_data_imports").select("user_id,checksum,format_version,raw_by_key")
       .eq("user_id", uid).eq("checksum", entry.checksum).single();
