@@ -40,6 +40,15 @@ export const wait = async ms => {
   })(), delay(4000)])));
 };
 
+/* Arquivos servidos: a raiz atual, ou a de um cliente antigo quando a página
+   pede `root` (só os arquivos que existirem nela são substituídos). */
+function resolveFile(app, relative) {
+  const root = app.authOptions.root || repoRoot;
+  const override = path.resolve(root, relative);
+  if (override.startsWith(root + path.sep) && fs.existsSync(override) && fs.statSync(override).isFile()) return override;
+  return path.resolve(repoRoot, relative);
+}
+
 function makeInterceptor(app) { return requestInterceptor(async request => {
   if (request.url.split(/[?#]/)[0].endsWith("/assets/js/forja-supabase-config.js") && app.fixture.configured) {
     return new Response(CONFIG_SCRIPT, { headers: { "content-type": "text/javascript" } });
@@ -61,7 +70,7 @@ function makeInterceptor(app) { return requestInterceptor(async request => {
   }
 
   const relative = request.url.slice(BASE.length).split(/[?#]/)[0];
-  const file = path.resolve(repoRoot, relative);
+  const file = resolveFile(app, relative);
 
   if (!file.startsWith(repoRoot + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     return new Response("", { status: 404 });
@@ -184,7 +193,7 @@ export class App {
     const page = url.replace(BASE, "").replace(/^\/+/, "");
     let relative = page.split(/[?#]/)[0];
     if (!relative || relative.endsWith("/")) relative += "index.html";
-    const file = path.join(repoRoot, relative);
+    const file = resolveFile(this, relative);
     const html = fs.readFileSync(file, "utf8");
 
     const virtualConsole = new VirtualConsole();
@@ -204,7 +213,15 @@ export class App {
       pretendToBeVisual: true,
       virtualConsole,
       beforeParse(window) {
-        installJsdomAuth(window, app.fixture, carry.local, carry.session, app.authOptions);
+        /* Abas simultâneas (opção `shared`): as janelas compartilham os mesmos
+           objetos de armazenamento e de Web Locks, como abas do mesmo navegador. */
+        const shared = app.authOptions.shared;
+        if (shared) {
+          for (const [name, value] of [["localStorage", shared.local], ["sessionStorage", shared.session]])
+            Object.defineProperty(window, name, { value, configurable: true });
+          Object.defineProperty(window.navigator, "locks", { value: shared.locks, configurable: true });
+        }
+        installJsdomAuth(window, app.fixture, shared ? {} : carry.local, shared ? {} : carry.session, shared ? { locks: false } : app.authOptions);
         window.URL.createObjectURL = () => "blob:forja-test";
         window.URL.revokeObjectURL = () => {};
         window.HTMLAnchorElement.prototype.click = function captureNavigation() {
@@ -304,7 +321,7 @@ export class App {
   }
 }
 
-function snapshotStorage(storage) {
+export function snapshotStorage(storage) {
   const out = {};
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
@@ -332,20 +349,38 @@ export async function boot(seed = {}, page = "index.html", options = {}) {
   }
   const uid = options.uid || USERS.A;
   let physical = local;
-  if (options.auth !== false) {
-    const active = options.authSession || (uid === USERS.A ? app.fixture.defaultSession : app.fixture.issue(uid));
-    if (options.legacy) physical = { ...local, [AUTH_STORAGE_KEY]: JSON.stringify(active) };
-    else physical = app.fixture.seed(uid, local, { session: active });
-  }
   const tab = {};
-  for (const [key, value] of Object.entries(options.session || {})) {
-    tab[options.legacy || key.startsWith("forja-auth-") ? key : TAB_PREFIX(uid) + key] = value;
+  if (options.shared) {
+    /* Abas simultâneas: nada é semeado; a janela usa o armazenamento e as
+       Web Locks que as outras abas já compartilham. */
+    physical = {};
+  } else {
+    if (options.auth !== false) {
+      const active = options.authSession || (uid === USERS.A ? app.fixture.defaultSession : app.fixture.issue(uid));
+      if (options.legacy) physical = { ...local, [AUTH_STORAGE_KEY]: JSON.stringify(active) };
+      else physical = app.fixture.seed(uid, local, { session: active, completed: options.completed !== false });
+    }
+    for (const [key, value] of Object.entries(options.session || {})) {
+      tab[options.legacy || key.startsWith("forja-auth-") ? key : TAB_PREFIX(uid) + key] = value;
+    }
   }
   if (options.now !== undefined) app.fakeNow = options.now;
   await app.load(BASE + page, {
     local: physical,
     session: tab,
     fakeNow: options.now === undefined ? null : options.now
+  });
+  return app;
+}
+
+/* Nova janela que herda o armazenamento de outra já aberta (outro aparelho
+   ou outra aba que foi fechada), sem ressemear nada. */
+export async function bootWithStorage(source, page = "index.html", options = {}) {
+  const app = new App(options);
+  await app.load(BASE + page, {
+    local: snapshotStorage(source.localStorage),
+    session: snapshotStorage(source.sessionStorage),
+    fakeNow: null
   });
   return app;
 }

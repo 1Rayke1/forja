@@ -122,6 +122,10 @@ main.container { padding-top: 18px; padding-bottom: calc(var(--bottom-nav-height
 }
 .footer-motto { margin: 0 0 6px; color: var(--gold); letter-spacing: 1.5px; font-weight: 700; }
 .storage-note { margin: 0; }
+/* Protocolo de sincronização recusado pelo servidor: pede uma ação (recarregar). */
+.sync-protocol-note:not([hidden]) { display: block; margin-top: 6px; color: var(--text); font-weight: 600; }
+.sync-protocol-note button,
+.sync-protocol-note a { font: inherit; font-weight: 600; color: inherit; text-decoration: underline; }
 
 /* Títulos e cabeçalhos de página */
 .page-head { margin-bottom: 16px; }

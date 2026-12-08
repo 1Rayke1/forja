@@ -77,6 +77,40 @@
      de dados: F.DATA_VERSION continua controlando migrações e backups. */
   F.APP_VERSION = "2.0.0";
 
+  /*
+    Protocolo de sincronização: contrato de transporte das ESCRITAS com o
+    servidor. É independente da versão publicada do aplicativo
+    (F.APP_VERSION) e do formato do conteúdo das linhas (`data.format`): só
+    muda quando a maneira de gravar muda de forma incompatível. O cliente
+    declara o número em cada escrita; o servidor pode recusar o que não aceita.
+
+    NÃO é prova de autenticidade do cliente: qualquer pessoa pode enviar o
+    cabeçalho. Autorização e isolamento entre contas continuam a cargo do JWT
+    verificado e das políticas RLS.
+  */
+  F.SYNC_PROTOCOL = 1;
+  F.SYNC_PROTOCOL_HEADER = "x-forja-sync-protocol";
+  /* Marcador devolvido pelo servidor quando recusa o protocolo de uma escrita. */
+  F.SYNC_PROTOCOL_CODE = "FJ001";
+  F.SYNC_PROTOCOL_MARKER = "FORJA_SYNC_PROTOCOL_INCOMPATIBLE";
+  F.SYNC_PROTOCOL_MESSAGE =
+    "Não foi possível sincronizar: o servidor não aceita o protocolo de sincronização desta versão do aplicativo. " +
+    "Recarregue a página para atualizar. Nada foi apagado: seus dados locais, a fila e a cópia de segurança continuam preservados.";
+
+  /* Reconhece a recusa de protocolo em qualquer forma de erro do PostgREST. */
+  F.syncProtocolIncompatible = function syncProtocolIncompatible(error) {
+    if (!error || typeof error !== "object") return false;
+    if (error.code === F.SYNC_PROTOCOL_CODE) return true;
+    return [error.message, error.details, error.hint].some(
+      value => typeof value === "string" && value.includes(F.SYNC_PROTOCOL_MARKER)
+    );
+  };
+
+  /* Erro local que interrompe o envio sem descartar nada e sem nova tentativa. */
+  F.syncProtocolError = function syncProtocolError() {
+    return Object.assign(new Error(F.SYNC_PROTOCOL_MESSAGE), { protocol: true });
+  };
+
   F.BACKUP_FORMAT = "forja-backup";
   F.BACKUP_VERSION = 1;
   F.MAX_BACKUP_BYTES = 5 * 1024 * 1024;
