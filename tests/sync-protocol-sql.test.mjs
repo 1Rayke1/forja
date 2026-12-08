@@ -196,7 +196,7 @@ function check() {
     ...FUNCTIONS.filter((name) => scalar(`SELECT to_regprocedure('public.${name}') IS NOT NULL;`) === 't').map(
       (name) => 'public.' + name,
     ),
-    ...[REGRESSION_VIEW, REGRESSION_TABLE].filter(
+    ...[REGRESSION_VIEW, REGRESSION_TABLE, FAILURE_SENTINEL].filter(
       (name) => scalar(`SELECT to_regclass('public.${name}') IS NOT NULL;`) === 't',
     ).map((name) => 'public.' + name),
   ];
@@ -436,15 +436,28 @@ function check() {
   created.regression = false;
 
   /* 8. Regressão do caminho de falha: com o teste falhando logo depois de
-        criar as funções, a limpeza remove só o que a execução criou (tabelas e
-        funções, sem CASCADE) e não toca no que já existia. */
-  psql(`BEGIN;
-    CREATE TABLE public.${FAILURE_SENTINEL} (id integer);
-    INSERT INTO public.${FAILURE_SENTINEL} VALUES (1);
-    COMMIT;`);
-  created.failureSentinel = true;
+        criar as funções, a limpeza remove só o que a execução criou — tabelas,
+        funções e papéis, sem CASCADE — e não toca no que já existia. */
+  // Para o processo que falha ser quem cria e remove os papéis, o pai remove
+  // antes os que criou (tabelas e funções já saíram no rollback). Papéis que já
+  // existiam no banco informado não são alterados: nesse caso a remoção de
+  // papéis não é exercitada.
+  const droppedRoles = created.roles.slice();
+  if (droppedRoles.length) {
+    psql(
+      droppedRoles.map((role) => `REVOKE ALL ON SCHEMA public FROM ${role};`).join('\n') +
+        '\n' +
+        droppedRoles.map((role) => `DROP ROLE IF EXISTS ${role};`).join('\n'),
+    );
+    created.roles = [];
+  }
   const beforeFailure = fingerprint();
   const rolesBefore = scalar(`SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((role) => `'${role}'`).join(', ')});`);
+  assert.equal(
+    rolesBefore,
+    String(ROLES.length - droppedRoles.length),
+    'antes do processo que falha só restam os papéis que já existiam no banco',
+  );
   result = child('1', { FORJA_TEST_PG_FAIL_AFTER: 'observacao' });
   assert.equal(result.status, 1, 'a falha induzida sai com 1:\n' + result.stdout + result.stderr);
   assert.match(result.stderr, /falha induzida após 01-observacao\.sql/);
@@ -454,20 +467,49 @@ function check() {
   for (const name of FUNCTIONS)
     assert.equal(scalar(`SELECT to_regprocedure('public.${name}') IS NULL;`), 't', 'função removida: ' + name);
   assert.equal(triggerCount(), '0', 'nenhum trigger sobrou');
+  for (const role of droppedRoles)
+    assert.equal(
+      scalar(`SELECT count(*) FROM pg_roles WHERE rolname = '${role}';`),
+      '0',
+      'papel criado no caminho de falha foi removido: ' + role,
+    );
   assert.equal(
     scalar(`SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((role) => `'${role}'`).join(', ')});`),
     rolesBefore,
     'os papéis voltam ao estado anterior (os que a execução criou saem; os preexistentes ficam)',
   );
-  assert.equal(scalar(`SELECT count(*) FROM public.${FAILURE_SENTINEL};`), '1', 'objeto preexistente intacto');
   assert.equal(fingerprint(), beforeFailure, 'nenhum privilégio sobrou da execução que falhou');
+
+  /* 9. Regressão da pré-checagem da sentinela do caminho de falha: com
+        forja_revisao_falha já existindo, o teste aborta antes de qualquer DDL
+        e não apaga nada. */
+  psql(`BEGIN;
+    CREATE TABLE public.${FAILURE_SENTINEL} (id integer);
+    INSERT INTO public.${FAILURE_SENTINEL} VALUES (1);
+    COMMIT;`);
+  created.failureSentinel = true;
+  result = child('1');
+  assert.equal(result.status, 1, 'com a sentinela preexistente o teste aborta:\n' + result.stdout + result.stderr);
+  const expectedSentinelAbort = `ABORTADO: objetos preexistentes (public.${FAILURE_SENTINEL})`;
+  assert.ok(result.stderr.includes(expectedSentinelAbort), 'a pré-checagem lista a sentinela preexistente:\n' + result.stderr);
+  assert.equal(scalar(`SELECT count(*) FROM public.${FAILURE_SENTINEL};`), '1', 'a sentinela preexistente continua com a linha');
+  assert.equal(triggerCount(), '0', 'nenhum trigger foi criado');
+  for (const name of FUNCTIONS)
+    assert.equal(scalar(`SELECT to_regprocedure('public.${name}') IS NULL;`), 't', 'nenhuma função foi criada');
+  for (const table of TABLES)
+    assert.equal(scalar(`SELECT to_regclass('public.${table}') IS NULL;`), 't', 'nada mais foi criado: ' + table);
+  assert.equal(
+    scalar(`SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((role) => `'${role}'`).join(', ')});`),
+    rolesBefore,
+    'nenhum papel foi criado',
+  );
   psql(`DROP TABLE public.${FAILURE_SENTINEL};`);
   created.failureSentinel = false;
 
   console.log(
     'SQL do protocolo (PostgreSQL isolado): privilégios mínimos, observação sem identificador de conta, ' +
       'enforcement nas tabelas do cliente, marcador FJ001, independência de data.format, bypass sem PostgREST, ' +
-      'papéis não donos, rollback, regressão de objetos preexistentes e limpeza do caminho de falha OK.',
+      'papéis não donos, rollback, regressões de objetos preexistentes e limpeza do caminho de falha OK.',
   );
 }
 
