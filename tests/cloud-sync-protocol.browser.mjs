@@ -14,6 +14,40 @@ f.protocol.mode = 'enforce';
 const url = server.origin + '/forja/';
 const preflights = [];
 const isWrite = (method) => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method);
+/* Depois do boot o aplicativo pode navegar de novo (perfil concluído sai do
+   onboarding para o início) e destruir o contexto de execução. Espera o
+   documento assentar: enquanto uma navegação começar dentro da janela de
+   quietude, espera o novo documento ficar pronto e recomeça. */
+const settleNavigation = async (page, quiet = 300) => {
+  for (let hops = 0; ; hops++) {
+    if (hops > 10) throw new Error('o aplicativo não parou de navegar depois do recarregamento');
+    try {
+      await page.waitForNavigation({ waitUntil: 'load', timeout: quiet });
+    } catch (error) {
+      if (error?.name !== 'TimeoutError') throw error;
+      break;
+    }
+    await waitReady(page);
+  }
+  await waitReady(page);
+};
+/* Avaliação no documento assentado: se uma navegação tardia destruir o
+   contexto, assenta de novo, espera a prontidão combinada e repete a MESMA
+   avaliação. Qualquer outro erro é propagado — o teste não fica permissivo. */
+const settledEvaluate = async (page, fn, ready = () => waitReady(page)) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await page.evaluate(fn);
+    } catch (error) {
+      const navigated = /Execution context was destroyed|Cannot find context|Inspected target navigated|Frame was detached/i.test(
+        error?.message || '',
+      );
+      if (!navigated || attempt >= 3) throw error;
+      await settleNavigation(page);
+      await ready();
+    }
+  }
+};
 try {
   const context = await browser.createBrowserContext(),
     page = await context.newPage();
@@ -103,20 +137,27 @@ try {
   });
   await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('[data-sync-protocol-reload]')]);
   await waitReady(page);
+  // O perfil já está concluído: o boot do onboarding segue para o início. Só
+  // depois que essa navegação assenta é que o estado é lido.
+  await settleNavigation(page);
   assert.equal(
-    await page.evaluate(() => window.__forjaAntesDoRecarregamento === undefined),
+    await settledEvaluate(page, () => window.__forjaAntesDoRecarregamento === undefined),
     true,
     'a página foi recarregada pelo link',
   );
   await page.waitForFunction(() => Forja.cloud.status === 'synced');
-  const after = await page.evaluate(() => ({
-    noticeHidden: document.querySelector('[data-sync-protocol]').hidden,
-    goals: Forja.store.read(Forja.KEYS.goals).value,
-    preferences: Forja.store.read(Forja.KEYS.preferences).value,
-    profile: Forja.store.read(Forja.KEYS.profile).value.nomeExibicao || null,
-    routines: Forja.store.read(Forja.KEYS.routines).value.weights.map((r) => r.id),
-    history: Forja.store.read(Forja.KEYS.history).value.map((r) => r.id),
-  }));
+  const after = await settledEvaluate(
+    page,
+    () => ({
+      noticeHidden: document.querySelector('[data-sync-protocol]').hidden,
+      goals: Forja.store.read(Forja.KEYS.goals).value,
+      preferences: Forja.store.read(Forja.KEYS.preferences).value,
+      profile: Forja.store.read(Forja.KEYS.profile).value.nomeExibicao || null,
+      routines: Forja.store.read(Forja.KEYS.routines).value.weights.map((r) => r.id),
+      history: Forja.store.read(Forja.KEYS.history).value.map((r) => r.id),
+    }),
+    () => page.waitForFunction(() => Forja.cloud.status === 'synced'),
+  );
   assert.equal(after.noticeHidden, true);
   assert.deepEqual(after.goals, { weeklySessions: 5 });
   assert.deepEqual(after.preferences, { sound: true });

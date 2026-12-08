@@ -3,19 +3,25 @@
    descartável, com as tabelas que o cliente grava (lista derivada do codec), e
    confere: privilégios mínimos, observação sem identificador de conta,
    enforcement, marcador FJ001, independência de data.format, bypass de sessão
-   sem PostgREST, papéis não donos, rollback e a regressão que prova que
-   objetos preexistentes não são apagados.
+   sem PostgREST, papéis não donos, rollback e as regressões que provam que
+   objetos preexistentes não são apagados e que o caminho de falha limpa só o
+   que a execução criou.
 
    Uso (um dos dois):
      FORJA_TEST_PG_BIN=/usr/lib/postgresql/16/bin npm run test:cloud:protocol:sql
      FORJA_TEST_PG_URI=postgresql://... FORJA_TEST_PG_URI_ALLOW=1 npm run test:cloud:protocol:sql
    Sem nenhum dos dois, o teste marca a validação como PENDENTE e sai com 0.
    Com FORJA_TEST_PG_STRICT=1 (ou em CI) a ausência de PostgreSQL é FALHA.
-   PENDENTE nunca é aprovação.
+   PENDENTE nunca é aprovação. Os modos são conferidos por
+   tests/sync-protocol-sql-modes.test.mjs, que roda sem PostgreSQL.
 
    Saídas: 0 aprovado · 1 falhou · 2 não executado (indisponível ou mal configurado).
    No modo FORJA_TEST_PG_URI o teste cria e remove as próprias tabelas em public;
-   o opt-in é obrigatório e a limpeza só remove o que o teste criou. */
+   o opt-in é obrigatório e a limpeza só remove o que o teste criou.
+
+   FORJA_TEST_PG_FAIL_AFTER=observacao é um gancho só de teste: faz o teste
+   falhar logo depois de criar as funções, para a regressão do caminho de
+   falha. Qualquer outro valor é ignorado. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -62,6 +68,11 @@ const FUNCTIONS = ['forja_sync_protocol_guard()', 'forja_sync_protocol_mode()', 
 const CONFIG = ['forja_sync_protocol_accepted()', 'forja_sync_protocol_mode()'];
 const ROLES = ['authenticated', 'service_role'];
 const UID = '11111111-1111-4111-8111-111111111111';
+/* Nomes que só as regressões usam. A pré-checagem exige que estejam livres:
+   o teste nunca altera nem remove um objeto que já existia. */
+const REGRESSION_VIEW = 'v_perfis';
+const REGRESSION_TABLE = 'sentinela';
+const FAILURE_SENTINEL = 'forja_revisao_falha';
 
 const tool = (name) => (bin ? path.join(bin, name) : name);
 const run = (command, args, options = {}) => {
@@ -72,7 +83,7 @@ const run = (command, args, options = {}) => {
 let cluster = null;
 let connection;
 /* Tudo que este teste cria. A limpeza só mexe nesta lista. */
-const created = { tables: [], roles: [], regression: false };
+const created = { tables: [], roles: [], functions: [], regression: false, failureSentinel: false };
 
 function stopCluster() {
   if (!cluster) return;
@@ -176,7 +187,8 @@ function check() {
   );
 
   /* 1. Pré-checagem: o teste só cria objetos em um banco onde nada do
-        protocolo existe. Se algo já existe, aborta ANTES de qualquer DDL. */
+        protocolo existe e os nomes das regressões estão livres. Se algo já
+        existe, aborta ANTES de qualquer DDL. */
   const preexisting = [
     ...TABLES.filter((table) => scalar(`SELECT to_regclass('public.${table}') IS NOT NULL;`) === 't').map(
       (table) => 'public.' + table,
@@ -184,6 +196,9 @@ function check() {
     ...FUNCTIONS.filter((name) => scalar(`SELECT to_regprocedure('public.${name}') IS NOT NULL;`) === 't').map(
       (name) => 'public.' + name,
     ),
+    ...[REGRESSION_VIEW, REGRESSION_TABLE].filter(
+      (name) => scalar(`SELECT to_regclass('public.${name}') IS NOT NULL;`) === 't',
+    ).map((name) => 'public.' + name),
   ];
   if (triggerCount() !== '0') preexisting.push('trigger forja_sync_protocol_guard');
   if (preexisting.length) abort('objetos preexistentes (' + preexisting.join(', ') + ').');
@@ -217,6 +232,12 @@ function check() {
   /* 3. Etapa 1: observação. */
   const before = fingerprint();
   apply('01-observacao.sql');
+  // A pré-checagem garante que as três funções não existiam: a partir daqui
+  // elas são criação deste teste e a limpeza pode removê-las.
+  created.functions = FUNCTIONS.slice();
+  // Gancho só de teste: a regressão do caminho de falha encerra aqui.
+  if (process.env.FORJA_TEST_PG_FAIL_AFTER === 'observacao')
+    throw new Error('falha induzida após 01-observacao.sql');
   const afterObserve = fingerprint();
   assert.equal(triggerCount(), String(TABLES.length));
   assert.equal(scalar(`SELECT public.forja_sync_protocol_mode();`), 'observe');
@@ -375,16 +396,23 @@ function check() {
   psql(`BEGIN;
     CREATE TABLE public.profiles (user_id uuid PRIMARY KEY, data jsonb NOT NULL, display_name text);
     INSERT INTO public.profiles VALUES ('${UID}', '{"format":1}'::jsonb, 'preexistente');
-    CREATE VIEW public.v_perfis AS SELECT user_id, display_name FROM public.profiles;
-    CREATE TABLE public.sentinela (id integer);
+    CREATE VIEW public.${REGRESSION_VIEW} AS SELECT user_id, display_name FROM public.profiles;
+    CREATE TABLE public.${REGRESSION_TABLE} (id integer);
     COMMIT;`);
   created.regression = true;
   const childUri = uri || `postgresql:///postgres?host=${encodeURIComponent(cluster.dir)}&user=${owner}`;
-  const child = (allow) =>
+  const child = (allow, extra = {}) =>
     run(process.execPath, [fileURLToPath(import.meta.url)], {
       encoding: 'utf8',
       timeout: 120000,
-      env: { ...process.env, FORJA_TEST_PG_URI: childUri, FORJA_TEST_PG_URI_ALLOW: allow, FORJA_TEST_PG_STRICT: '1' },
+      env: {
+        ...process.env,
+        FORJA_TEST_PG_URI: childUri,
+        FORJA_TEST_PG_URI_ALLOW: allow,
+        FORJA_TEST_PG_STRICT: '1',
+        FORJA_TEST_PG_FAIL_AFTER: '',
+        ...extra,
+      },
     });
   // Sem opt-in, o banco informado não é tocado.
   result = child('');
@@ -394,22 +422,52 @@ function check() {
   // Com opt-in, a pré-checagem aborta e nada é apagado.
   result = child('1');
   assert.equal(result.status, 1, 'com objetos preexistentes o teste aborta:\n' + result.stdout + result.stderr);
-  assert.match(result.stderr, /ABORTADO: objetos preexistentes \(public\.profiles\)/);
+  const expectedAbort = `ABORTADO: objetos preexistentes (public.profiles, public.${REGRESSION_VIEW}, public.${REGRESSION_TABLE})`;
+  assert.ok(result.stderr.includes(expectedAbort), 'a pré-checagem lista os objetos preexistentes:\n' + result.stderr);
   assert.equal(scalar(`SELECT count(*) FROM public.profiles;`), '1', 'a tabela preexistente continua com a linha');
-  assert.equal(scalar(`SELECT display_name FROM public.v_perfis;`), 'preexistente', 'a view preexistente continua legível');
-  assert.equal(scalar(`SELECT to_regclass('public.sentinela') IS NOT NULL;`), 't');
+  assert.equal(scalar(`SELECT display_name FROM public.${REGRESSION_VIEW};`), 'preexistente', 'a view preexistente continua legível');
+  assert.equal(scalar(`SELECT to_regclass('public.${REGRESSION_TABLE}') IS NOT NULL;`), 't');
   assert.equal(triggerCount(), '0', 'nenhum trigger foi criado');
   for (const name of FUNCTIONS)
     assert.equal(scalar(`SELECT to_regprocedure('public.${name}') IS NULL;`), 't', 'nenhuma função foi criada');
   for (const table of TABLES.filter((name) => name !== 'profiles'))
     assert.equal(scalar(`SELECT to_regclass('public.${table}') IS NULL;`), 't', 'nada mais foi criado: ' + table);
-  psql(`DROP VIEW public.v_perfis; DROP TABLE public.profiles; DROP TABLE public.sentinela;`);
+  psql(`DROP VIEW public.${REGRESSION_VIEW}; DROP TABLE public.profiles; DROP TABLE public.${REGRESSION_TABLE};`);
   created.regression = false;
+
+  /* 8. Regressão do caminho de falha: com o teste falhando logo depois de
+        criar as funções, a limpeza remove só o que a execução criou (tabelas e
+        funções, sem CASCADE) e não toca no que já existia. */
+  psql(`BEGIN;
+    CREATE TABLE public.${FAILURE_SENTINEL} (id integer);
+    INSERT INTO public.${FAILURE_SENTINEL} VALUES (1);
+    COMMIT;`);
+  created.failureSentinel = true;
+  const beforeFailure = fingerprint();
+  const rolesBefore = scalar(`SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((role) => `'${role}'`).join(', ')});`);
+  result = child('1', { FORJA_TEST_PG_FAIL_AFTER: 'observacao' });
+  assert.equal(result.status, 1, 'a falha induzida sai com 1:\n' + result.stdout + result.stderr);
+  assert.match(result.stderr, /falha induzida após 01-observacao\.sql/);
+  assert.doesNotMatch(result.stderr, /a limpeza não concluiu/, 'a limpeza do caminho de falha concluiu');
+  for (const table of TABLES)
+    assert.equal(scalar(`SELECT to_regclass('public.${table}') IS NULL;`), 't', 'tabela removida: ' + table);
+  for (const name of FUNCTIONS)
+    assert.equal(scalar(`SELECT to_regprocedure('public.${name}') IS NULL;`), 't', 'função removida: ' + name);
+  assert.equal(triggerCount(), '0', 'nenhum trigger sobrou');
+  assert.equal(
+    scalar(`SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((role) => `'${role}'`).join(', ')});`),
+    rolesBefore,
+    'os papéis voltam ao estado anterior (os que a execução criou saem; os preexistentes ficam)',
+  );
+  assert.equal(scalar(`SELECT count(*) FROM public.${FAILURE_SENTINEL};`), '1', 'objeto preexistente intacto');
+  assert.equal(fingerprint(), beforeFailure, 'nenhum privilégio sobrou da execução que falhou');
+  psql(`DROP TABLE public.${FAILURE_SENTINEL};`);
+  created.failureSentinel = false;
 
   console.log(
     'SQL do protocolo (PostgreSQL isolado): privilégios mínimos, observação sem identificador de conta, ' +
       'enforcement nas tabelas do cliente, marcador FJ001, independência de data.format, bypass sem PostgREST, ' +
-      'papéis não donos, rollback e regressão de objetos preexistentes OK.',
+      'papéis não donos, rollback, regressão de objetos preexistentes e limpeza do caminho de falha OK.',
   );
 }
 
@@ -464,9 +522,17 @@ function main() {
       try {
         const drops = [
           ...(created.regression
-            ? ['DROP VIEW IF EXISTS public.v_perfis;', 'DROP TABLE IF EXISTS public.profiles;', 'DROP TABLE IF EXISTS public.sentinela;']
+            ? [
+                `DROP VIEW IF EXISTS public.${REGRESSION_VIEW};`,
+                'DROP TABLE IF EXISTS public.profiles;',
+                `DROP TABLE IF EXISTS public.${REGRESSION_TABLE};`,
+              ]
             : []),
+          ...(created.failureSentinel ? [`DROP TABLE IF EXISTS public.${FAILURE_SENTINEL};`] : []),
+          // Tabelas antes das funções: os triggers das tabelas dependem da
+          // função de trigger e saem junto com elas.
           ...created.tables.map((table) => `DROP TABLE IF EXISTS public.${table};`),
+          ...created.functions.map((name) => `DROP FUNCTION IF EXISTS public.${name};`),
         ];
         if (drops.length) psql(drops.join('\n'));
         if (created.roles.length) {

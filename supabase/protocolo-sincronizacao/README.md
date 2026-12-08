@@ -102,7 +102,8 @@ nada é revogado.
 isolado (cluster descartável criado pelo próprio teste) e confere privilégios
 mínimos, observação sem identificador de conta, enforcement, marcador `FJ001`,
 independência de `data.format`, bypass sem PostgREST, papéis não donos,
-rollback e a regressão que prova que objetos preexistentes não são apagados.
+rollback, a regressão que prova que objetos preexistentes não são apagados e a
+que prova que o caminho de falha limpa só o que a execução criou.
 
 | Situação | Comportamento |
 | --- | --- |
@@ -113,6 +114,7 @@ rollback e a regressão que prova que objetos preexistentes não são apagados.
 
 Saídas: `0` aprovado, `1` falhou, `2` não executado (indisponível ou mal
 configurado). `npm run test:cloud:protocol:sql:strict` liga o modo estrito.
+`npm run test:cloud:protocol:sql:modes` confere esses modos sem PostgreSQL.
 
 O ambiente isolado **não** valida: o schema real das oito tabelas, o status
 HTTP que o PostgREST devolve para `FJ001`, o CORS do gateway, nem o efeito dos

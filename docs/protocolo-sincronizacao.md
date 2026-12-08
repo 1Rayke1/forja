@@ -94,7 +94,7 @@ cliente novo deixa de gravar mesmo sem nenhum trigger instalado.
 | --- | --- | --- |
 | `npm run test:cloud:protocol` | jsdom, SDK real, HTTP simulado | Cliente compatível nas sete tabelas + `user_data_imports`; recusa com instrução, estado travado até recarregar e link **Recarregar agora**; preservação de dados, fila, journal, cache e exportação; cliente antigo (código da base) e aba antiga com armazenamento e Web Locks compartilhados; cópia inicial; modo observação; gate decide só pelo cabeçalho; erro `null`/`undefined` |
 | `npm run test:cloud:protocol:e2e` | Chromium real, HTTP simulado | Cabeçalho nas escritas com preflight CORS; aviso visível na recusa e estado travado; dados preservados; retomada pelo link **Recarregar agora** |
-| `npm run test:cloud:protocol:sql` | PostgreSQL isolado | Os três arquivos SQL em banco descartável: privilégios mínimos, observação sem identificador de conta, enforcement, marcador `FJ001`, independência de `data.format`, bypass sem PostgREST, papéis não donos, rollback e regressão de objetos preexistentes |
+| `npm run test:cloud:protocol:sql` | PostgreSQL isolado | Os três arquivos SQL em banco descartável: privilégios mínimos, observação sem identificador de conta, enforcement, marcador `FJ001`, independência de `data.format`, bypass sem PostgREST, papéis não donos, rollback, regressão de objetos preexistentes e regressão da limpeza no caminho de falha |
 
 `test:cloud:protocol` também roda em `npm run test:cloud` e, portanto, em
 `npm test`.
@@ -109,6 +109,8 @@ executado):
 - sem PostgreSQL, imprime `PENDENTE (não é aprovação)` e sai com 0 — mas com
   `FORJA_TEST_PG_STRICT=1` ou `CI` definido isso é falha (saída 2).
   `npm run test:cloud:protocol:sql:strict` liga o modo estrito.
+  `npm run test:cloud:protocol:sql:modes` confere esses modos sem PostgreSQL
+  (estrito e `CI` saem com 2; local marca `PENDENTE`) e roda em `npm test`.
 
 A fixture `tests/fixtures/legacy-client/` guarda cópias byte a byte dos quatro
 arquivos do cliente anterior (base `0ac4521`), para que "cliente antigo" e "aba
